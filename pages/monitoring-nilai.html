@@ -1,0 +1,371 @@
+<!-- ============================================================ -->
+<!-- pages/monitoring-nilai.html                                   -->
+<!-- ============================================================ -->
+<div data-init="initMonitoringNilaiPage">
+  <div class="page-header">
+    <div>
+      <h2>Monitoring Nilai</h2>
+      <div class="subtitle">Rekap nilai seluruh mata pelajaran per kelas (Read Only)</div>
+    </div>
+  </div>
+
+  <!-- FILTER -->
+  <div class="card">
+    <div class="card-body">
+      <div class="form-row-3">
+        <div class="form-group" id="wrap-filter-ta" style="display:none;">
+          <label class="form-label">Tahun Ajaran</label>
+          <select id="mn-filter-ta" class="form-control">
+            <option value="">Memuat...</option>
+          </select>
+        </div>
+        <div class="form-group" id="wrap-filter-kelas">
+          <label class="form-label">Kelas <span class="required">*</span></label>
+          <select id="mn-filter-kelas" class="form-control">
+            <option value="">Memuat...</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Info</label>
+          <div id="mn-info-badge" class="mt-2">
+            <span class="badge badge-secondary">-</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- INFO KELAS -->
+  <div class="card" id="card-info" style="display:none;">
+    <div class="card-body">
+      <div class="d-flex gap-4 flex-wrap">
+        <div>
+          <div class="text-sm text-muted">Kelas</div>
+          <div class="text-lg text-bold" id="info-kelas">-</div>
+        </div>
+        <div>
+          <div class="text-sm text-muted">Tahun Ajaran</div>
+          <div class="text-lg text-bold" id="info-ta">-</div>
+        </div>
+        <div>
+          <div class="text-sm text-muted">Jumlah Siswa</div>
+          <div class="text-lg text-bold" id="info-jml">-</div>
+        </div>
+        <div>
+          <div class="text-sm text-muted">Jumlah Mapel</div>
+          <div class="text-lg text-bold" id="info-mapel">-</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- TABEL MONITORING -->
+  <div class="card" id="card-table" style="display:none;">
+    <div class="card-body">
+      <div class="form-help mb-3" style="padding:8px; background:#e3f2fd; border-radius:4px;">
+        💡 <b>Klik pada nilai</b> untuk melihat detail capaian TP dan deskripsi rapor.
+      </div>
+      <div id="mn-loading" class="text-center" style="padding:40px;">
+        <div class="loading loading-dark" style="width:24px;height:24px;border-width:2px;"></div>
+      </div>
+      <div id="mn-table-wrap" class="table-wrapper" style="display:none; max-height: 600px; overflow: auto;">
+        <table class="table table-compact" id="mn-table">
+          <thead id="mn-thead"></thead>
+          <tbody id="mn-tbody"></tbody>
+        </table>
+      </div>
+      <div id="mn-empty" style="display:none;" class="table-empty">
+        Tidak ada data monitoring untuk kelas ini.
+      </div>
+    </div>
+  </div>
+
+  <!-- EMPTY STATE -->
+  <div class="card" id="card-empty-state" style="display:none;">
+    <div class="card-body text-center" style="padding:40px;">
+      <p class="text-muted mb-2">Belum ada kelas yang dapat Anda pantau.</p>
+      <p class="text-sm text-muted">Wali kelas hanya dapat memantau kelas yang diampunya.</p>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ==================================================================
+MONITORING NILAI PAGE (READ ONLY)
+- Wali: auto-load kelasnya
+- Admin/Kepsek: pilih TA + Kelas
+- Klik cell nilai -> modal detail (TP + Deskripsi)
+================================================================== */
+(function () {
+  'use strict';
+
+  let allClasses = [];
+  let allTA = [];
+  let currentKelas = null;
+  let currentTA = null;
+  let monitoringData = null;
+  let mapelList = [];
+  let isAdminOrKepsek = false;
+
+  // ----------------------------------------------------------------
+  // INIT
+  // ----------------------------------------------------------------
+  window.initMonitoringNilaiPage = async function () {
+    isAdminOrKepsek = App.session.hasRole('admin') || App.session.hasRole('kepala_sekolah');
+    bindEvents();
+    await loadReferences();
+    await initDefaultSelection();
+  };
+
+  function bindEvents() {
+    document.getElementById('mn-filter-ta').addEventListener('change', onTaChange);
+    document.getElementById('mn-filter-kelas').addEventListener('change', onKelasChange);
+  }
+
+  // ----------------------------------------------------------------
+  // LOAD REFERENCES
+  // ----------------------------------------------------------------
+  async function loadReferences() {
+    const [resTA, resKelas] = await Promise.all([
+      App.apiCall('getAcademicYears', {}),
+      App.apiCall('getClasses', { includeInactive: false })
+    ]);
+
+    if (resTA.success) allTA = resTA.data || [];
+    if (resKelas.success) allClasses = resKelas.data || [];
+
+    populateTADropdown();
+  }
+
+  function populateTADropdown() {
+    if (!isAdminOrKepsek) return;
+    const sel = document.getElementById('mn-filter-ta');
+    document.getElementById('wrap-filter-ta').style.display = 'block';
+    sel.innerHTML = '';
+    let activeTa = null;
+    allTA.forEach(function (t) {
+      const isActive = String(t.aktif).toUpperCase() === 'TRUE';
+      if (isActive) activeTa = t;
+      const opt = document.createElement('option');
+      opt.value = t.id_tahun_ajaran;
+      opt.textContent = t.tahun_ajaran + ' - ' + t.semester + (isActive ? ' (Aktif)' : '');
+      sel.appendChild(opt);
+    });
+    if (activeTa) sel.value = activeTa.id_tahun_ajaran;
+  }
+
+  async function initDefaultSelection() {
+    if (isAdminOrKepsek) {
+      const taSel = document.getElementById('mn-filter-ta');
+      if (taSel.value) {
+        currentTA = allTA.find(function (t) { return t.id_tahun_ajaran === taSel.value; });
+      }
+      const sel = document.getElementById('mn-filter-kelas');
+      sel.innerHTML = '<option value="">- Pilih Kelas -</option>';
+      allClasses.forEach(function (k) {
+        const opt = document.createElement('option');
+        opt.value = k.id_kelas;
+        opt.textContent = k.nama_kelas;
+        sel.appendChild(opt);
+      });
+    } else {
+      // Wali kelas: load kelas yang diampu
+      const res = await App.apiCall('getMyHomeroomClass', {});
+      if (res.success && res.data && res.data.length > 0) {
+        const sel = document.getElementById('mn-filter-kelas');
+        sel.innerHTML = '';
+        res.data.forEach(function (w) {
+          const opt = document.createElement('option');
+          opt.value = w.id_kelas;
+          opt.textContent = w.nama_kelas;
+          sel.appendChild(opt);
+        });
+        sel.value = res.data[0].id_kelas;
+        currentTA = allTA.find(function (t) { return String(t.aktif).toUpperCase() === 'TRUE'; });
+        onKelasChange();
+      } else {
+        document.getElementById('card-empty-state').style.display = 'block';
+      }
+    }
+  }
+
+  function onTaChange() {
+    const taSel = document.getElementById('mn-filter-ta');
+    currentTA = allTA.find(function (t) { return t.id_tahun_ajaran === taSel.value; });
+    document.getElementById('mn-filter-kelas').value = '';
+    document.getElementById('card-info').style.display = 'none';
+    document.getElementById('card-table').style.display = 'none';
+  }
+
+  function onKelasChange() {
+    const idKelas = document.getElementById('mn-filter-kelas').value;
+    if (!idKelas) {
+      document.getElementById('card-info').style.display = 'none';
+      document.getElementById('card-table').style.display = 'none';
+      return;
+    }
+    currentKelas = allClasses.find(function (k) { return k.id_kelas === idKelas; });
+    loadMonitoring();
+  }
+
+  // ----------------------------------------------------------------
+  // LOAD MONITORING
+  // ----------------------------------------------------------------
+  async function loadMonitoring() {
+    if (!currentKelas) return;
+
+    const elLoading = document.getElementById('mn-loading');
+    const elTable = document.getElementById('mn-table-wrap');
+    const elEmpty = document.getElementById('mn-empty');
+
+    elLoading.style.display = 'block';
+    elTable.style.display = 'none';
+    elEmpty.style.display = 'none';
+    document.getElementById('card-info').style.display = 'none';
+    document.getElementById('card-table').style.display = 'block';
+
+    const payload = { id_kelas: currentKelas.id_kelas };
+    if (currentTA) payload.id_tahun_ajaran = currentTA.id_tahun_ajaran;
+
+    const res = await App.apiCall('getMonitoringGrades', payload);
+    elLoading.style.display = 'none';
+
+    if (!res.success) {
+      App.toast.error('Gagal memuat monitoring: ' + res.message);
+      elEmpty.style.display = 'block';
+      return;
+    }
+
+    monitoringData = res.data;
+    mapelList = monitoringData.mapel || [];
+    renderInfo();
+    renderTable();
+  }
+
+  function renderInfo() {
+    if (!monitoringData) return;
+    const k = monitoringData.kelas || {};
+    const ta = currentTA || {};
+    const siswaArr = monitoringData.siswa || [];
+
+    document.getElementById('info-kelas').textContent = k.nama_kelas || '-';
+    document.getElementById('info-ta').textContent = (ta.tahun_ajaran || '') + ' ' + (ta.semester || '');
+    document.getElementById('info-jml').textContent = siswaArr.length;
+    document.getElementById('info-mapel').textContent = mapelList.length;
+
+    document.getElementById('card-info').style.display = 'block';
+  }
+
+  function renderTable() {
+    const elThead = document.getElementById('mn-thead');
+    const elTbody = document.getElementById('mn-tbody');
+    const elTable = document.getElementById('mn-table-wrap');
+    const elEmpty = document.getElementById('mn-empty');
+    const siswaArr = (monitoringData && monitoringData.siswa) || [];
+
+    if (siswaArr.length === 0 || mapelList.length === 0) {
+      elTable.style.display = 'none';
+      elEmpty.style.display = 'block';
+      return;
+    }
+
+    // Render Header
+    let headHtml = '<tr><th style="position:sticky; left:0; background:#f3f6f9; z-index:2; min-width:180px;">No</th><th style="position:sticky; left:40px; background:#f3f6f9; z-index:2; min-width:200px;">Nama Siswa</th>';
+    mapelList.forEach(function (m) {
+      headHtml += '<th class="text-center" title="' + App.escapeHtml(m.nama_mapel) + '">' + App.escapeHtml(m.singkatan) + '</th>';
+    });
+    headHtml += '</tr>';
+    elThead.innerHTML = headHtml;
+
+    // Render Body
+    let bodyHtml = '';
+    siswaArr.forEach(function (s, idx) {
+      bodyHtml += '<tr>';
+      bodyHtml += '<td class="text-center" style="position:sticky; left:0; background:#fff; z-index:1;">' + (idx + 1) + '</td>';
+      bodyHtml += '<td style="position:sticky; left:40px; background:#fff; z-index:1;"><b>' + App.escapeHtml(s.siswa.nama_lengkap) + '</b></td>';
+      
+      s.nilai_per_mapel.forEach(function (n) {
+        const nilaiDisplay = n.nilai !== '' && n.nilai !== null ? n.nilai : '-';
+        const isFinal = String(n.status) === 'Final';
+        const badgeClass = isFinal ? 'badge-final' : 'badge-draft';
+        const statusDot = isFinal ? '🟢' : '🟡';
+        
+        bodyHtml += '<td class="text-center" style="cursor:pointer; padding:4px;" data-action="detail" data-siswa-idx="' + idx + '" data-mapel-singkatan="' + App.escapeHtml(n.singkatan) + '">';
+        bodyHtml += '<div style="font-weight:600; font-size:0.9rem;">' + nilaiDisplay + '</div>';
+        bodyHtml += '<div style="font-size:0.6rem; line-height:1;">' + statusDot + '</div>';
+        bodyHtml += '</td>';
+      });
+      
+      bodyHtml += '</tr>';
+    });
+    elTbody.innerHTML = bodyHtml;
+    elTable.style.display = 'block';
+
+    // Bind click events
+    App.qsa('[data-action="detail"]', elTbody).forEach(function (cell) {
+      cell.addEventListener('click', function () {
+        const siswaIdx = Number(cell.getAttribute('data-siswa-idx'));
+        const mapelSingkatan = cell.getAttribute('data-mapel-singkatan');
+        const siswaData = siswaArr[siswaIdx];
+        const nilaiData = siswaData.nilai_per_mapel.find(function (n) { return n.singkatan === mapelSingkatan; });
+        if (nilaiData) openDetailModal(siswaData, nilaiData);
+      });
+    });
+  }
+
+  // ----------------------------------------------------------------
+  // MODAL: DETAIL NILAI
+  // ----------------------------------------------------------------
+  function openDetailModal(siswaData, nilaiData) {
+    const tercapai = nilaiData.capaian_tp.filter(function (c) { return c.kategori === 'Tercapai'; });
+    const belum = nilaiData.capaian_tp.filter(function (c) { return c.kategori === 'Belum_Tercapai'; });
+    const isFinal = String(nilaiData.status) === 'Final';
+
+    let html = '<div class="mb-3" style="padding:12px; background:#f3f6f9; border-radius:6px;">' +
+      '<div class="d-flex justify-between align-center flex-wrap gap-2">' +
+        '<div><b style="font-size:1.05rem;">' + App.escapeHtml(siswaData.siswa.nama_lengkap) + '</b></div>' +
+        '<div><span class="badge ' + (isFinal ? 'badge-final' : 'badge-draft') + '">' + nilaiData.status + '</span></div>' +
+      '</div>' +
+      '<div class="text-sm text-muted mt-1">' + App.escapeHtml(nilaiData.singkatan) + ' — Nilai: <b style="font-size:1.1rem;">' + (nilaiData.nilai !== '' ? nilaiData.nilai : '-') + '</b></div>' +
+    '</div>';
+
+    // Capaian TP
+    html += '<h5 class="mb-2">Capaian Tujuan Pembelajaran</h5>';
+    if (tercapai.length > 0) {
+      html += '<div class="mb-2"><span class="badge badge-success">✓ Tercapai (' + tercapai.length + ')</span></div>';
+      html += '<ul style="margin:0 0 12px 20px; font-size:0.85rem;">';
+      tercapai.forEach(function (c) {
+        html += '<li class="mb-1"><b>' + App.escapeHtml(c.kode_tp) + '</b> — ' + App.escapeHtml(c.deskripsi_tp) + '</li>';
+      });
+      html += '</ul>';
+    }
+    if (belum.length > 0) {
+      html += '<div class="mb-2"><span class="badge badge-warning">✗ Belum Tercapai (' + belum.length + ')</span></div>';
+      html += '<ul style="margin:0 0 12px 20px; font-size:0.85rem;">';
+      belum.forEach(function (c) {
+        html += '<li class="mb-1"><b>' + App.escapeHtml(c.kode_tp) + '</b> — ' + App.escapeHtml(c.deskripsi_tp) + '</li>';
+      });
+      html += '</ul>';
+    }
+    if (tercapai.length === 0 && belum.length === 0) {
+      html += '<p class="text-muted text-sm">Belum ada capaian TP yang dicatat.</p>';
+    }
+
+    // Deskripsi
+    html += '<h5 class="mb-2">Deskripsi Rapor</h5>';
+    html += '<div style="padding:10px; background:#fafbfc; border:1px solid var(--color-border); border-radius:6px; min-height:60px; font-size:0.9rem; line-height:1.5;">';
+    html += nilaiData.deskripsi ? App.escapeHtml(nilaiData.deskripsi) : '<span class="text-muted text-sm"><i>Belum ada deskripsi.</i></span>';
+    html += '</div>';
+
+    App.showModal({
+      title: 'Detail Nilai — ' + nilaiData.singkatan,
+      size: 'lg',
+      body: html,
+      footer: '<button class="btn btn-ghost" data-action="close">Tutup</button>'
+    }).getFooter().querySelector('[data-action="close"]').addEventListener('click', function (e) {
+      e.target.closest('.modal-overlay').querySelector('.modal-close').click();
+    });
+  }
+
+})();
+</script>

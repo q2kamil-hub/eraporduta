@@ -1,0 +1,555 @@
+<!-- ============================================================ -->
+<!-- pages/catatan-wali.html                                       -->
+<!-- ============================================================ -->
+<div data-init="initCatatanWaliPage">
+  <div class="page-header">
+    <div>
+      <h2>Catatan Wali Kelas</h2>
+      <div class="subtitle">Catatan perkembangan sikap & perilaku siswa selama semester</div>
+    </div>
+    <div class="header-actions">
+      <button class="btn btn-primary" id="btn-save-catatan" style="display:none;">
+        <span class="loading d-none" id="load-save-catatan"></span>
+        💾 Simpan Catatan
+      </button>
+      <button class="btn btn-ghost" id="btn-preview-catatan" style="display:none;">
+        👁 Preview
+      </button>
+    </div>
+  </div>
+
+  <!-- FILTER -->
+  <div class="card">
+    <div class="card-body">
+      <div class="form-row-3">
+        <div class="form-group" id="wrap-filter-ta" style="display:none;">
+          <label class="form-label">Tahun Ajaran</label>
+          <select id="cw-filter-ta" class="form-control">
+            <option value="">Memuat...</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Kelas <span class="required">*</span></label>
+          <select id="cw-filter-kelas" class="form-control">
+            <option value="">Memuat...</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Status</label>
+          <div id="cw-status-badge" class="mt-2">
+            <span class="badge badge-secondary">-</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- INFO KELAS -->
+  <div class="card" id="card-info" style="display:none;">
+    <div class="card-body">
+      <div class="d-flex gap-4 flex-wrap">
+        <div>
+          <div class="text-sm text-muted">Kelas</div>
+          <div class="text-lg text-bold" id="info-kelas">-</div>
+        </div>
+        <div>
+          <div class="text-sm text-muted">Tahun Ajaran</div>
+          <div class="text-lg text-bold" id="info-ta">-</div>
+        </div>
+        <div>
+          <div class="text-sm text-muted">Jumlah Siswa</div>
+          <div class="text-lg text-bold" id="info-jml">-</div>
+        </div>
+        <div>
+          <div class="text-sm text-muted">Sudah Ada Catatan</div>
+          <div class="text-lg text-bold" id="info-terisi">-</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- TABEL CATATAN -->
+  <div class="card" id="card-table" style="display:none;">
+    <div class="card-header">
+      <h3>Daftar Catatan Siswa</h3>
+      <div class="card-actions">
+        <button class="btn btn-outline btn-sm" id="btn-clear-all">
+          🗑 Kosongkan Semua
+        </button>
+      </div>
+    </div>
+    <div class="card-body">
+      <div class="form-help mb-3" style="padding:8px; background:#e3f2fd; border-radius:4px;">
+        💡 Catatan wali kelas muncul di rapor siswa (bagian E). Gunakan kalimat positif & konstruktif. Contoh: <i>"Peserta didik menunjukkan perkembangan sikap yang sangat baik, aktif dalam kegiatan kelas, dan memiliki kepemimpinan yang kuat."</i>
+      </div>
+      <div id="cw-loading" class="text-center" style="padding:40px;">
+        <div class="loading loading-dark" style="width:24px;height:24px;border-width:2px;"></div>
+      </div>
+      <div id="cw-table-wrap" class="table-wrapper" style="display:none;">
+        <table class="table">
+          <thead>
+            <tr>
+              <th style="width:40px;">No</th>
+              <th style="width:200px;">Nama Siswa</th>
+              <th>Catatan Wali Kelas</th>
+              <th style="width:110px;" class="text-center">Status</th>
+            </tr>
+          </thead>
+          <tbody id="cw-tbody"></tbody>
+        </table>
+      </div>
+      <div id="cw-empty" style="display:none;" class="table-empty">
+        Tidak ada siswa aktif di kelas ini.
+      </div>
+    </div>
+  </div>
+
+  <!-- EMPTY STATE -->
+  <div class="card" id="card-empty-state" style="display:none;">
+    <div class="card-body text-center" style="padding:40px;">
+      <p class="text-muted mb-2">Belum ada kelas yang dapat Anda kelola.</p>
+      <p class="text-sm text-muted">Pastikan Anda sudah di-mapping sebagai <b>wali kelas</b> via menu <b>Mapping Wali Kelas</b>.</p>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ==================================================================
+CATATAN WALI KELAS PAGE
+- Admin: pilih TA + kelas
+- Wali kelas: otomatis ke kelasnya (TA aktif)
+- Inline textarea per siswa, simpan bulk (loop per siswa)
+- Preview modal (read-only ringkasan)
+================================================================== */
+(function () {
+  'use strict';
+
+  let allClasses = [];
+  let allTA = [];
+  let currentKelas = null;
+  let currentTA = null;
+  let catatanData = null;
+  let isAdmin = false;
+
+  // Local state untuk track perubahan
+  let localCatatan = {};   // { id_siswa: "..." }
+  let dirtyCatatan = {};   // { id_siswa: true }
+
+  // ----------------------------------------------------------------
+  // INIT
+  // ----------------------------------------------------------------
+  window.initCatatanWaliPage = async function () {
+    isAdmin = App.session.hasRole('admin');
+    bindEvents();
+    await loadReferences();
+    await initDefaultSelection();
+  };
+
+  function bindEvents() {
+    document.getElementById('cw-filter-ta').addEventListener('change', onTaChange);
+    document.getElementById('cw-filter-kelas').addEventListener('change', onKelasChange);
+    document.getElementById('btn-save-catatan').addEventListener('click', saveAll);
+    document.getElementById('btn-preview-catatan').addEventListener('click', openPreviewModal);
+    document.getElementById('btn-clear-all').addEventListener('click', clearAll);
+  }
+
+  // ----------------------------------------------------------------
+  // LOAD REFERENCES
+  // ----------------------------------------------------------------
+  async function loadReferences() {
+    const [resTA, resKelas] = await Promise.all([
+      App.apiCall('getAcademicYears', {}),
+      App.apiCall('getClasses', { includeInactive: false })
+    ]);
+
+    if (resTA.success) allTA = resTA.data || [];
+    if (resKelas.success) allClasses = resKelas.data || [];
+
+    populateTADropdown();
+  }
+
+  function populateTADropdown() {
+    if (!isAdmin) return;
+    const sel = document.getElementById('cw-filter-ta');
+    document.getElementById('wrap-filter-ta').style.display = 'block';
+    sel.innerHTML = '';
+    let activeTa = null;
+    allTA.forEach(function (t) {
+      const isActive = String(t.aktif).toUpperCase() === 'TRUE';
+      if (isActive) activeTa = t;
+      const opt = document.createElement('option');
+      opt.value = t.id_tahun_ajaran;
+      opt.textContent = t.tahun_ajaran + ' - ' + t.semester + (isActive ? ' (Aktif)' : '');
+      sel.appendChild(opt);
+    });
+    if (activeTa) sel.value = activeTa.id_tahun_ajaran;
+  }
+
+  async function initDefaultSelection() {
+    if (isAdmin) {
+      const taSel = document.getElementById('cw-filter-ta');
+      if (taSel.value) {
+        currentTA = allTA.find(function (t) { return t.id_tahun_ajaran === taSel.value; });
+      }
+      // Admin: populate kelas dropdown dengan semua kelas
+      const sel = document.getElementById('cw-filter-kelas');
+      sel.innerHTML = '<option value="">- Pilih Kelas -</option>';
+      allClasses.forEach(function (k) {
+        const opt = document.createElement('option');
+        opt.value = k.id_kelas;
+        opt.textContent = k.nama_kelas;
+        sel.appendChild(opt);
+      });
+    } else {
+      // Wali kelas: load kelas yang diampu
+      const res = await App.apiCall('getMyHomeroomClass', {});
+      if (res.success && res.data && res.data.length > 0) {
+        const sel = document.getElementById('cw-filter-kelas');
+        sel.innerHTML = '';
+        res.data.forEach(function (w) {
+          const opt = document.createElement('option');
+          opt.value = w.id_kelas;
+          opt.textContent = w.nama_kelas;
+          sel.appendChild(opt);
+        });
+        sel.value = res.data[0].id_kelas;
+        currentTA = allTA.find(function (t) { return String(t.aktif).toUpperCase() === 'TRUE'; });
+        onKelasChange();
+      } else {
+        document.getElementById('card-empty-state').style.display = 'block';
+      }
+    }
+  }
+
+  function onTaChange() {
+    const taSel = document.getElementById('cw-filter-ta');
+    currentTA = allTA.find(function (t) { return t.id_tahun_ajaran === taSel.value; });
+    document.getElementById('cw-filter-kelas').value = '';
+    document.getElementById('card-info').style.display = 'none';
+    document.getElementById('card-table').style.display = 'none';
+  }
+
+  function onKelasChange() {
+    const idKelas = document.getElementById('cw-filter-kelas').value;
+    if (!idKelas) {
+      document.getElementById('card-info').style.display = 'none';
+      document.getElementById('card-table').style.display = 'none';
+      return;
+    }
+    currentKelas = allClasses.find(function (k) { return k.id_kelas === idKelas; });
+    loadCatatan();
+  }
+
+  // ----------------------------------------------------------------
+  // LOAD CATATAN
+  // ----------------------------------------------------------------
+  async function loadCatatan() {
+    if (!currentKelas) return;
+
+    const elLoading = document.getElementById('cw-loading');
+    const elTable = document.getElementById('cw-table-wrap');
+    const elEmpty = document.getElementById('cw-empty');
+
+    elLoading.style.display = 'block';
+    elTable.style.display = 'none';
+    elEmpty.style.display = 'none';
+    document.getElementById('card-info').style.display = 'none';
+    document.getElementById('card-table').style.display = 'block';
+
+    const payload = { id_kelas: currentKelas.id_kelas };
+    if (currentTA) payload.id_tahun_ajaran = currentTA.id_tahun_ajaran;
+
+    const res = await App.apiCall('getHomeroomNote', payload);
+    elLoading.style.display = 'none';
+
+    if (!res.success) {
+      App.toast.error('Gagal memuat catatan: ' + res.message);
+      elEmpty.style.display = 'block';
+      return;
+    }
+
+    catatanData = res.data;
+    // Reset local state
+    localCatatan = {};
+    dirtyCatatan = {};
+
+    renderInfo();
+    renderTable();
+    updateActionButtons();
+  }
+
+  function renderInfo() {
+    if (!catatanData) return;
+    const k = catatanData.kelas || {};
+    const ta = currentTA || {};
+    const siswaArr = catatanData.siswa || [];
+
+    document.getElementById('info-kelas').textContent = k.nama_kelas || '-';
+    document.getElementById('info-ta').textContent = (ta.tahun_ajaran || '') + ' ' + (ta.semester || '');
+    document.getElementById('info-jml').textContent = siswaArr.length;
+
+    const terisi = siswaArr.filter(function (s) {
+      return String(s.catatan || '').trim() !== '';
+    }).length;
+    document.getElementById('info-terisi').textContent = terisi + ' / ' + siswaArr.length;
+
+    document.getElementById('card-info').style.display = 'block';
+  }
+
+  function renderTable() {
+    const elTbody = document.getElementById('cw-tbody');
+    const elTable = document.getElementById('cw-table-wrap');
+    const elEmpty = document.getElementById('cw-empty');
+    const siswaArr = (catatanData && catatanData.siswa) || [];
+
+    if (siswaArr.length === 0) {
+      elTable.style.display = 'none';
+      elEmpty.style.display = 'block';
+      return;
+    }
+
+    let html = '';
+    siswaArr.forEach(function (s, idx) {
+      const catatan = localCatatan[s.siswa.id_siswa] !== undefined
+        ? localCatatan[s.siswa.id_siswa]
+        : (s.catatan || '');
+      const hasCatatan = String(catatan).trim() !== '';
+      const statusBadge = hasCatatan
+        ? '<span class="badge badge-success">Terisi</span>'
+        : '<span class="badge badge-secondary">Kosong</span>';
+
+      html += '<tr>' +
+        '<td class="text-center">' + (idx + 1) + '</td>' +
+        '<td><b>' + App.escapeHtml(s.siswa.nama_lengkap) + '</b>' +
+          '<div class="text-xs text-muted">' + App.escapeHtml(s.siswa.nis || '-') + '</div>' +
+        '</td>' +
+        '<td>' +
+          '<textarea class="form-control catatan-textarea" ' +
+            'data-id-siswa="' + s.siswa.id_siswa + '" ' +
+            'placeholder="Tulis catatan untuk ' + App.escapeHtml(s.siswa.nama_lengkap.split(' ')[0]) + '..." ' +
+            'style="min-height:60px; max-height:120px; resize:vertical; font-size:0.85rem; line-height:1.4;">' + App.escapeHtml(catatan) + '</textarea>' +
+        '</td>' +
+        '<td class="text-center">' + statusBadge + '</td>' +
+        '</tr>';
+    });
+
+    elTbody.innerHTML = html;
+    elTable.style.display = 'block';
+
+    // Bind textarea change (track dirty + update status badge real-time)
+    App.qsa('.catatan-textarea', elTbody).forEach(function (ta) {
+      ta.addEventListener('input', function () {
+        const idSiswa = ta.getAttribute('data-id-siswa');
+        localCatatan[idSiswa] = ta.value;
+        dirtyCatatan[idSiswa] = true;
+
+        // Update status badge baris ini
+        const row = ta.closest('tr');
+        const badgeEl = row.querySelector('.badge');
+        if (badgeEl) {
+          const hasText = String(ta.value).trim() !== '';
+          badgeEl.className = 'badge ' + (hasText ? 'badge-success' : 'badge-secondary');
+          badgeEl.textContent = hasText ? 'Terisi' : 'Kosong';
+        }
+
+        // Update info "Sudah Ada Catatan"
+        updateInfoTerisi();
+      });
+    });
+  }
+
+  function updateInfoTerisi() {
+    const siswaArr = (catatanData && catatanData.siswa) || [];
+    let terisi = 0;
+    siswaArr.forEach(function (s) {
+      const val = localCatatan[s.siswa.id_siswa] !== undefined
+        ? localCatatan[s.siswa.id_siswa]
+        : (s.catatan || '');
+      if (String(val).trim() !== '') terisi++;
+    });
+    document.getElementById('info-terisi').textContent = terisi + ' / ' + siswaArr.length;
+  }
+
+  function updateActionButtons() {
+    const btnSave = document.getElementById('btn-save-catatan');
+    const btnPreview = document.getElementById('btn-preview-catatan');
+    const btnClear = document.getElementById('btn-clear-all');
+    const statusEl = document.getElementById('cw-status-badge');
+
+    if (!catatanData) {
+      btnSave.style.display = 'none';
+      btnPreview.style.display = 'none';
+      btnClear.style.display = 'none';
+      statusEl.innerHTML = '<span class="badge badge-secondary">-</span>';
+      return;
+    }
+
+    const siswaArr = catatanData.siswa || [];
+    const terisi = siswaArr.filter(function (s) {
+      const val = localCatatan[s.siswa.id_siswa] !== undefined
+        ? localCatatan[s.siswa.id_siswa]
+        : (s.catatan || '');
+      return String(val).trim() !== '';
+    }).length;
+
+    statusEl.innerHTML = terisi > 0
+      ? '<span class="badge badge-info">' + terisi + ' Terisi</span>'
+      : '<span class="badge badge-secondary">Belum Ada Data</span>';
+
+    btnSave.style.display = 'inline-flex';
+    btnPreview.style.display = 'inline-flex';
+    btnClear.style.display = siswaArr.length > 0 ? 'inline-flex' : 'none';
+  }
+
+  // ----------------------------------------------------------------
+  // SAVE ALL (loop per siswa — backend tidak punya bulk)
+  // ----------------------------------------------------------------
+  async function saveAll() {
+    if (!currentKelas || !catatanData) return;
+
+    const dirtyIds = Object.keys(dirtyCatatan);
+    if (dirtyIds.length === 0) {
+      App.toast.info('Tidak ada perubahan untuk disimpan.');
+      return;
+    }
+
+    const btn = document.getElementById('btn-save-catatan');
+    const loader = document.getElementById('load-save-catatan');
+    btn.disabled = true;
+    loader.classList.remove('d-none');
+
+    let success = 0;
+    let failed = 0;
+    const errors = [];
+
+    for (let i = 0; i < dirtyIds.length; i++) {
+      const idSiswa = dirtyIds[i];
+      const catatan = String(localCatatan[idSiswa] || '').trim();
+      const payload = {
+        id_kelas: currentKelas.id_kelas,
+        id_siswa: idSiswa,
+        catatan: catatan
+      };
+      if (currentTA) payload.id_tahun_ajaran = currentTA.id_tahun_ajaran;
+
+      try {
+        const res = await App.apiCall('saveHomeroomNote', payload);
+        if (res.success) {
+          success++;
+        } else {
+          failed++;
+          errors.push(idSiswa + ': ' + res.message);
+        }
+      } catch (e) {
+        failed++;
+        errors.push(idSiswa + ': ' + e.message);
+      }
+
+      if (i % 3 === 0 || i === dirtyIds.length - 1) {
+        App.toast.info('Menyimpan... ' + (i + 1) + '/' + dirtyIds.length, 1500);
+      }
+    }
+
+    btn.disabled = false;
+    loader.classList.add('d-none');
+
+    if (failed === 0) {
+      App.toast.success(success + ' catatan disimpan');
+    } else {
+      App.toast.warning('Berhasil: ' + success + ', Gagal: ' + failed +
+        (errors.length > 0 ? '. Error: ' + errors.slice(0, 3).join('; ') : ''));
+    }
+
+    dirtyCatatan = {};
+    await loadCatatan();
+  }
+
+  // ----------------------------------------------------------------
+  // CLEAR ALL (kosongkan semua textarea — belum save)
+  // ----------------------------------------------------------------
+  async function clearAll() {
+    if (!catatanData) return;
+    const siswaArr = catatanData.siswa || [];
+    if (siswaArr.length === 0) return;
+
+    const ok = await App.confirmDialog({
+      title: 'Kosongkan Semua Catatan',
+      message: 'Kosongkan semua textarea catatan di layar ini? Perubahan baru tersimpan setelah klik "Simpan Catatan".',
+      confirmText: 'Ya, Kosongkan',
+      type: 'warning'
+    });
+    if (!ok) return;
+
+    siswaArr.forEach(function (s) {
+      localCatatan[s.siswa.id_siswa] = '';
+      dirtyCatatan[s.siswa.id_siswa] = true;
+    });
+
+    renderTable();
+    updateActionButtons();
+    App.toast.info('Semua textarea dikosongkan. Klik "Simpan Catatan" untuk menyimpan.');
+  }
+
+  // ----------------------------------------------------------------
+  // MODAL: PREVIEW (read-only)
+  // ----------------------------------------------------------------
+  function openPreviewModal() {
+    if (!catatanData) return;
+    const siswaArr = catatanData.siswa || [];
+    const k = catatanData.kelas || {};
+    const ta = currentTA || {};
+
+    let html = '<div class="mb-3" style="padding:10px; background:#f3f6f9; border-radius:6px;">' +
+      '<div class="text-sm text-muted">Kelas</div>' +
+      '<div class="text-bold">' + App.escapeHtml(k.nama_kelas || '-') + '</div>' +
+      '<div class="text-xs text-muted mt-1">' + App.escapeHtml(ta.tahun_ajaran || '') + ' ' + App.escapeHtml(ta.semester || '') + ' · ' + siswaArr.length + ' siswa</div>' +
+    '</div>';
+
+    const terisi = siswaArr.filter(function (s) {
+      const val = localCatatan[s.siswa.id_siswa] !== undefined
+        ? localCatatan[s.siswa.id_siswa]
+        : (s.catatan || '');
+      return String(val).trim() !== '';
+    }).length;
+
+    html += '<div class="mb-3 text-sm">' +
+      '<span class="badge badge-success">' + terisi + ' terisi</span> ' +
+      '<span class="badge badge-secondary">' + (siswaArr.length - terisi) + ' kosong</span>' +
+    '</div>';
+
+    html += '<div class="table-wrapper"><table class="table table-compact">' +
+      '<thead><tr>' +
+      '<th style="width:40px;">No</th>' +
+      '<th style="width:180px;">Nama Siswa</th>' +
+      '<th>Catatan</th>' +
+      '</tr></thead><tbody>';
+
+    siswaArr.forEach(function (s, idx) {
+      const catatan = localCatatan[s.siswa.id_siswa] !== undefined
+        ? localCatatan[s.siswa.id_siswa]
+        : (s.catatan || '');
+      const display = String(catatan).trim() !== ''
+        ? App.escapeHtml(catatan)
+        : '<span class="text-muted text-xs"><i>Belum ada catatan</i></span>';
+
+      html += '<tr>' +
+        '<td class="text-center">' + (idx + 1) + '</td>' +
+        '<td><b>' + App.escapeHtml(s.siswa.nama_lengkap) + '</b></td>' +
+        '<td style="font-size:0.82rem; line-height:1.4;">' + display + '</td>' +
+        '</tr>';
+    });
+
+    html += '</tbody></table></div>';
+
+    App.showModal({
+      title: 'Preview Catatan — ' + (k.nama_kelas || ''),
+      size: 'xl',
+      body: html,
+      footer: '<button class="btn btn-ghost" data-action="close">Tutup</button>'
+    }).getFooter().querySelector('[data-action="close"]').addEventListener('click', function (e) {
+      e.target.closest('.modal-overlay').querySelector('.modal-close').click();
+    });
+  }
+
+})();
+</script>

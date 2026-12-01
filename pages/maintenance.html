@@ -1,0 +1,54 @@
+<!-- ============================================================ -->
+<!-- pages/maintenance.html                                        -->
+<!-- Halaman Maintenance Mode                                      -->
+<!-- ============================================================ -->
+<div data-init="initMaintenancePage" style="min-height:100vh; display:flex; align-items:center; justify-content:center; background:linear-gradient(135deg, #1f4e78 0%, #163b5c 100%); padding:20px;">
+  <div class="maintenance-card" style="background:white; border-radius:12px; padding:40px; max-width:500px; text-align:center; box-shadow:0 10px 40px rgba(0,0,0,0.2);">
+    <div class="maintenance-icon" style="font-size:4rem; margin-bottom:20px;">🔧</div>
+    <h1 style="color:#1f4e78; margin-bottom:10px; font-size:1.8rem;">Sedang Dalam Perbaikan</h1>
+    <p style="color:#566477; line-height:1.6; margin-bottom:20px;">
+      Sistem <b>E-Rapor SMPN 2 Talegong</b> sedang dalam mode maintenance untuk pemeliharaan rutin.
+    </p>
+    <p style="color:#566477; line-height:1.6; margin-bottom:30px;">
+      Silakan coba akses kembali dalam beberapa saat.
+    </p>
+    <div style="padding:16px; background:#f5f7fa; border-radius:8px; font-size:0.85rem; color:#8a95a3;">
+      <p style="margin:0;">
+        💡 <b>Untuk Administrator:</b><br>
+        Jika Anda perlu menonaktifkan mode maintenance, silakan hubungi tim IT atau akses langsung via Google Apps Script editor.
+      </p>
+    </div>
+    <p style="margin-top:30px; font-size:0.75rem; color:#b0b8c0;">
+      © 2026 E-Rapor SMPN 2 Talegong — Dikembangkan oleh Kiki Husni Kamil, S.Pd.,Gr.
+    </p>
+  </div>
+</div>
+
+<script>
+/* ==================================================================
+MAINTENANCE PAGE
+================================================================== */
+(function () {
+  'use strict';
+  
+  window.initMaintenancePage = async function () {
+    // Cek apakah user adalah admin (jika ya, redirect ke dashboard)
+    if (App.session.hasRole('admin')) {
+      window.location.hash = '#/dashboard';
+      return;
+    }
+    
+    // Cek status maintenance setiap 30 detik
+    setInterval(function() {
+      App.apiCall('getMaintenanceStatus', {}).then(function(res) {
+        if (res.success && !res.data.maintenance) {
+          App.toast.success('Sistem sudah kembali normal. Memuat ulang...');
+          setTimeout(function() {
+            window.location.reload(true);
+          }, 2000);
+        }
+      });
+    }, 30000); // Cek setiap 30 detik
+  };
+})();
+</script>

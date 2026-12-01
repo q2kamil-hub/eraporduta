@@ -1,0 +1,337 @@
+<!-- ============================================================ -->
+<!-- pages/mapping-pembina.html                                    -->
+<!-- ============================================================ -->
+<div data-init="initMappingPembinaPage">
+  <div class="page-header">
+    <div>
+      <h2>Mapping Pembina Ekskul</h2>
+      <div class="subtitle">Tugaskan guru sebagai pembina ekskul per tahun ajaran</div>
+    </div>
+    <div class="header-actions">
+      <button class="btn btn-primary" id="btn-add-pembina">+ Tambah Pembina</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-body">
+      <div class="d-flex gap-2 flex-wrap align-center mb-3">
+        <select id="pembina-filter-ta" class="form-control" style="max-width:280px;">
+          <option value="">Memuat Tahun Ajaran...</option>
+        </select>
+        <select id="pembina-filter-ekskul" class="form-control" style="max-width:200px;">
+          <option value="">Semua Ekskul</option>
+        </select>
+        <span class="text-sm text-muted flex-1" style="text-align:right;">
+          Total: <b id="pembina-count">0</b>
+        </span>
+      </div>
+
+      <div class="form-help mb-3" style="padding:8px; background:#fff3e0; border-radius:4px;">
+        💡 <b>Catatan penting:</b> Penghapusan mapping pembina bersifat <b>PERMANEN</b> (hard delete), bukan soft delete. Ini disengaja karena mapping pembina adalah data relasional murni, bukan histori. Guru yang sudah dihapus dari pembina akan otomatis kehilangan akses input nilai ekskul tersebut.
+      </div>
+
+      <div id="pembina-loading" class="text-center" style="padding:40px;">
+        <div class="loading loading-dark" style="width:24px;height:24px;border-width:2px;"></div>
+      </div>
+
+      <div id="pembina-table-wrap" class="table-wrapper" style="display:none;">
+        <table class="table">
+          <thead>
+            <tr>
+              <th style="width:50px;">No</th>
+              <th>Guru</th>
+              <th>Ekskul</th>
+              <th style="width:200px;">Tahun Ajaran</th>
+              <th style="width:120px;" class="text-center">Aksi</th>
+            </tr>
+          </thead>
+          <tbody id="pembina-tbody"></tbody>
+        </table>
+      </div>
+
+      <div id="pembina-empty" style="display:none;" class="table-empty">
+        Belum ada mapping pembina ekskul.
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ==================================================================
+MAPPING PEMBINA EKSKUL PAGE
+- Admin only
+- CRUD mapping guru → ekskul per TA
+- Hapus = HARD DELETE (permanen)
+================================================================== */
+(function () {
+  'use strict';
+
+  let allCoaches = [];
+  let allTeachers = [];
+  let allEkskul = [];
+  let allTA = [];
+  let currentFilter = { id_tahun_ajaran: '', id_ekskul: '' };
+
+  // ----------------------------------------------------------------
+  // LOAD REFERENCES
+  // ----------------------------------------------------------------
+  async function loadReferences() {
+    const [resTA, resGuru, resEkskul] = await Promise.all([
+      App.apiCall('getAcademicYears', {}),
+      App.apiCall('getTeachers', { includeInactive: false }),
+      App.apiCall('getExtracurriculars', { includeInactive: false })
+    ]);
+
+    if (resTA.success) allTA = resTA.data || [];
+    if (resGuru.success) allTeachers = resGuru.data || [];
+    if (resEkskul.success) allEkskul = resEkskul.data || [];
+
+    populateTADropdown();
+    populateEkskulFilter();
+  }
+
+  function populateTADropdown() {
+    const sel = document.getElementById('pembina-filter-ta');
+    sel.innerHTML = '<option value="">Semua Tahun Ajaran</option>';
+
+    let activeTA = allTA.find(function (t) { return String(t.aktif).toUpperCase() === 'TRUE'; });
+
+    allTA.forEach(function (t) {
+      const opt = document.createElement('option');
+      opt.value = t.id_tahun_ajaran;
+      opt.textContent = t.tahun_ajaran + ' - ' + t.semester +
+        (String(t.aktif).toUpperCase() === 'TRUE' ? ' (Aktif)' : '');
+      sel.appendChild(opt);
+    });
+
+    if (activeTA) {
+      sel.value = activeTA.id_tahun_ajaran;
+      currentFilter.id_tahun_ajaran = activeTA.id_tahun_ajaran;
+    }
+  }
+
+  function populateEkskulFilter() {
+    const sel = document.getElementById('pembina-filter-ekskul');
+    sel.innerHTML = '<option value="">Semua Ekskul</option>';
+    allEkskul.forEach(function (e) {
+      const opt = document.createElement('option');
+      opt.value = e.id_ekskul;
+      opt.textContent = e.nama_ekskul;
+      sel.appendChild(opt);
+    });
+  }
+
+  // ----------------------------------------------------------------
+  // LOAD DATA
+  // ----------------------------------------------------------------
+  async function loadData() {
+    const elLoading = document.getElementById('pembina-loading');
+    const elTable = document.getElementById('pembina-table-wrap');
+    const elEmpty = document.getElementById('pembina-empty');
+
+    elLoading.style.display = 'block';
+    elTable.style.display = 'none';
+    elEmpty.style.display = 'none';
+
+    const payload = {};
+    if (currentFilter.id_tahun_ajaran) payload.id_tahun_ajaran = currentFilter.id_tahun_ajaran;
+    if (currentFilter.id_ekskul) payload.id_ekskul = currentFilter.id_ekskul;
+
+    const res = await App.apiCall('getEkskulCoaches', payload);
+    elLoading.style.display = 'none';
+
+    if (!res.success) {
+      App.toast.error('Gagal memuat mapping: ' + res.message);
+      elEmpty.style.display = 'block';
+      return;
+    }
+
+    allCoaches = res.data || [];
+    renderTable();
+  }
+
+  function renderTable() {
+    const elTbody = document.getElementById('pembina-tbody');
+    const elTable = document.getElementById('pembina-table-wrap');
+    const elEmpty = document.getElementById('pembina-empty');
+    const elCount = document.getElementById('pembina-count');
+
+    const sorted = allCoaches.slice().sort(function (a, b) {
+      const ea = String(a.nama_ekskul || '').toLowerCase();
+      const eb = String(b.nama_ekskul || '').toLowerCase();
+      if (ea !== eb) return ea.localeCompare(eb);
+      return String(a.nama_guru || '').localeCompare(String(b.nama_guru || ''));
+    });
+
+    elCount.textContent = sorted.length;
+
+    if (sorted.length === 0) {
+      elTable.style.display = 'none';
+      elEmpty.style.display = 'block';
+      return;
+    }
+
+    let html = '';
+    sorted.forEach(function (c, idx) {
+      html += '<tr>' +
+        '<td class="text-center">' + (idx + 1) + '</td>' +
+        '<td><b>' + App.escapeHtml(c.nama_guru || '-') + '</b></td>' +
+        '<td>' + App.escapeHtml(c.nama_ekskul || '-') + '</td>' +
+        '<td>' + App.escapeHtml(c.tahun_ajaran || '-') + '</td>' +
+        '<td class="text-center">' +
+        '<button class="btn btn-danger btn-sm" data-action="delete" data-id="' + c.id_pembina + '">Hapus</button>' +
+        '</td>' +
+        '</tr>';
+    });
+
+    elTbody.innerHTML = html;
+    elTable.style.display = 'block';
+    elEmpty.style.display = 'none';
+
+    App.qsa('[data-action]', elTbody).forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        const action = btn.getAttribute('data-action');
+        const id = btn.getAttribute('data-id');
+        const coach = allCoaches.find(function (c) { return c.id_pembina === id; });
+        if (!coach) return;
+        if (action === 'delete') confirmDelete(coach);
+      });
+    });
+  }
+
+  // ----------------------------------------------------------------
+  // DELETE (HARD)
+  // ----------------------------------------------------------------
+  async function confirmDelete(coach) {
+    const ok = await App.confirmDialog({
+      title: 'Hapus Mapping Pembina',
+      message: 'Yakin menghapus mapping "' + coach.nama_guru + ' → ' + coach.nama_ekskul + '" (' + coach.tahun_ajaran + ')?\n\n⚠️ Tindakan ini PERMANEN (hard delete). Data tidak bisa dikembalikan kecuali ditambah ulang.',
+      confirmText: 'Ya, Hapus Permanen',
+      type: 'danger'
+    });
+    if (!ok) return;
+
+    const res = await App.apiCall('removeEkskulCoach', { id_pembina: coach.id_pembina });
+    if (res.success) {
+      App.toast.success('Mapping pembina dihapus permanen');
+      loadData();
+    } else {
+      App.toast.error(res.message);
+    }
+  }
+
+  // ----------------------------------------------------------------
+  // MODAL: TAMBAH PEMBINA
+  // ----------------------------------------------------------------
+  function openCreateModal() {
+    const taOptions = allTA.map(function (t) {
+      const isActive = String(t.aktif).toUpperCase() === 'TRUE';
+      return '<option value="' + t.id_tahun_ajaran + '"' + (isActive ? ' selected' : '') + '>' +
+        App.escapeHtml(t.tahun_ajaran + ' - ' + t.semester + (isActive ? ' (Aktif)' : '')) +
+        '</option>';
+    }).join('');
+
+    const guruOptions = allTeachers.map(function (g) {
+      const nama = [g.gelar_depan, g.nama, g.gelar_belakang].filter(Boolean).join(' ').trim();
+      return '<option value="' + g.id_guru + '">' + App.escapeHtml(nama) + '</option>';
+    }).join('');
+
+    const ekskulOptions = allEkskul.map(function (e) {
+      return '<option value="' + e.id_ekskul + '">' + App.escapeHtml(e.nama_ekskul) + '</option>';
+    }).join('');
+
+    const bodyHtml = '' +
+      '<div class="form-group">' +
+        '<label class="form-label">Tahun Ajaran <span class="required">*</span></label>' +
+        '<select id="p-ta" class="form-control">' + taOptions + '</select>' +
+      '</div>' +
+      '<div class="form-group">' +
+        '<label class="form-label">Guru <span class="required">*</span></label>' +
+        '<select id="p-guru" class="form-control">' +
+          '<option value="">- Pilih Guru -</option>' +
+          guruOptions +
+        '</select>' +
+        '<div class="form-help">Hanya guru aktif yang ditampilkan.</div>' +
+      '</div>' +
+      '<div class="form-group">' +
+        '<label class="form-label">Ekskul <span class="required">*</span></label>' +
+        '<select id="p-ekskul" class="form-control">' +
+          '<option value="">- Pilih Ekskul -</option>' +
+          ekskulOptions +
+        '</select>' +
+      '</div>' +
+      '<div class="form-help mt-2" style="padding:8px; background:#e3f2fd; border-radius:4px;">' +
+        '💡 Saat disimpan, role <b>Pembina Ekskul</b> akan otomatis diaktifkan untuk guru tersebut.' +
+      '</div>';
+
+    const modal = App.showModal({
+      title: 'Tambah Mapping Pembina',
+      size: 'md',
+      body: bodyHtml,
+      footer:
+        '<button class="btn btn-ghost" data-action="cancel">Batal</button>' +
+        '<button class="btn btn-primary" data-action="save">Simpan</button>'
+    });
+
+    modal.getFooter().querySelector('[data-action="cancel"]').addEventListener('click', modal.close);
+    modal.getFooter().querySelector('[data-action="save"]').addEventListener('click', function () {
+      submitForm(modal);
+    });
+  }
+
+  async function submitForm(modal) {
+    const b = modal.getBody();
+    const idTA = b.querySelector('#p-ta').value;
+    const idGuru = b.querySelector('#p-guru').value;
+    const idEkskul = b.querySelector('#p-ekskul').value;
+
+    if (!idTA || !idGuru || !idEkskul) {
+      App.toast.error('Tahun Ajaran, Guru, dan Ekskul wajib dipilih');
+      return;
+    }
+
+    const saveBtn = modal.getFooter().querySelector('[data-action="save"]');
+    const originalText = saveBtn.textContent;
+    saveBtn.disabled = true;
+    saveBtn.innerHTML = '<span class="loading"></span> Menyimpan...';
+
+    const res = await App.apiCall('assignEkskulCoach', {
+      id_tahun_ajaran: idTA,
+      id_guru: idGuru,
+      id_ekskul: idEkskul
+    });
+
+    saveBtn.disabled = false;
+    saveBtn.textContent = originalText;
+
+    if (res.success) {
+      App.toast.success('Pembina ekskul ditugaskan. Role pembina_ekskul otomatis aktif.');
+      modal.close();
+      loadData();
+    } else {
+      App.toast.error(res.message);
+    }
+  }
+
+  // ----------------------------------------------------------------
+  // INIT
+  // ----------------------------------------------------------------
+  window.initMappingPembinaPage = async function () {
+    await loadReferences();
+
+    document.getElementById('pembina-filter-ta').addEventListener('change', function (e) {
+      currentFilter.id_tahun_ajaran = e.target.value;
+      loadData();
+    });
+
+    document.getElementById('pembina-filter-ekskul').addEventListener('change', function (e) {
+      currentFilter.id_ekskul = e.target.value;
+      loadData();
+    });
+
+    document.getElementById('btn-add-pembina').addEventListener('click', openCreateModal);
+
+    await loadData();
+  };
+})();
+</script>

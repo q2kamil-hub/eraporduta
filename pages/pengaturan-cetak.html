@@ -1,0 +1,501 @@
+<!-- ============================================================ -->
+<!-- pages/pengaturan-cetak.html                                   -->
+<!-- ============================================================ -->
+<div data-init="initPengaturanCetakPage">
+  <div class="page-header">
+    <div>
+      <h2>Pengaturan Cetak</h2>
+      <div class="subtitle">Kelola pengaturan rapor untuk semua tahun ajaran (tempat, tanggal, mode TTD, opsi tampilan)</div>
+    </div>
+    <div class="header-actions">
+      <button class="btn btn-outline" id="btn-copy-from-active">
+        📋 Salin dari TA Aktif ke TA Lain
+      </button>
+    </div>
+  </div>
+
+  <!-- INFO -->
+  <div class="card">
+    <div class="card-body">
+      <div class="form-help" style="padding:8px; background:#e3f2fd; border-radius:4px;">
+        💡 <b>Catatan:</b> Pengaturan di halaman ini bersifat <b>global per tahun ajaran</b> dan akan mempengaruhi semua rapor yang dicetak di TA tersebut.
+        Halaman <b>Cetak Rapor</b> hanya menampilkan setting TA aktif untuk kenyamanan cetak cepat.
+        Gunakan halaman ini untuk mengelola setting TA lama atau TA yang belum aktif.
+      </div>
+    </div>
+  </div>
+
+  <!-- TEMPLATE GOOGLE DOC -->
+  <div class="card" id="card-template-rapor">
+    <div class="card-header"><h3>📄 Template Google Doc Rapor</h3></div>
+    <div class="card-body">
+      <div class="form-help mb-2" style="padding:8px; background:#fff3e0; border-radius:4px;">
+        💡 Rapor di-generate dari template Google Doc agar kop surat muncul di setiap halaman dan nomor halaman otomatis.
+        <a href="https://docs.google.com/document/" target="_blank">Buat template di sini</a>.
+      </div>
+      <div id="template-status" class="mb-2"></div>
+      <div class="form-group">
+        <label class="form-label">ID Template Google Doc</label>
+        <input type="text" id="inp-template-id" class="form-control" placeholder="Contoh: 1AbCdEf...">
+        <div class="form-help">ID diambil dari URL: docs.google.com/document/d/<b>ID_INI</b>/edit</div>
+      </div>
+      <button class="btn btn-primary btn-sm" id="btn-save-template">💾 Simpan Template ID</button>
+    </div>
+  </div>
+
+  <!-- TABEL PENGATURAN -->
+  <div class="card">
+    <div class="card-body">
+      <div class="d-flex gap-2 flex-wrap align-center mb-3">
+        <label class="form-check" style="margin:0;">
+          <input type="checkbox" id="pc-show-inactive">
+          <span class="text-sm">Tampilkan TA nonaktif</span>
+        </label>
+        <span class="text-sm text-muted flex-1" style="text-align:right;">
+          Total: <b id="pc-count">0</b>
+        </span>
+      </div>
+
+      <div id="pc-loading" class="text-center" style="padding:40px;">
+        <div class="loading loading-dark" style="width:24px;height:24px;border-width:2px;"></div>
+      </div>
+
+      <div id="pc-table-wrap" class="table-wrapper" style="display:none;">
+        <table class="table">
+          <thead>
+            <tr>
+              <th style="width:50px;">No</th>
+              <th>Tahun Ajaran</th>
+              <th style="width:120px;">Tempat</th>
+              <th style="width:130px;">Tanggal</th>
+              <th style="width:110px;">Mode TTD</th>
+              <th style="width:90px;" class="text-center">No. Rapor</th>
+              <th style="width:90px;" class="text-center">Foto</th>
+              <th style="width:120px;" class="text-center">Aksi</th>
+            </tr>
+          </thead>
+          <tbody id="pc-tbody"></tbody>
+        </table>
+      </div>
+
+      <div id="pc-empty" style="display:none;" class="table-empty">
+        Belum ada pengaturan cetak.
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ==================================================================
+PENGATURAN CETAK PAGE
+- Admin only
+- Lihat & edit setting rapor untuk SEMUA TA (bukan hanya aktif)
+- Tombol "Salin dari TA Aktif" untuk TA yang belum punya setting
+================================================================== */
+(function () {
+  'use strict';
+
+  let allTA = [];
+  let allSettings = []; // { id_tahun_ajaran, setting: {...} | null }
+  let showInactive = false;
+
+  // ----------------------------------------------------------------
+  // INIT
+  // ----------------------------------------------------------------
+  window.initPengaturanCetakPage = async function () {
+    bindEvents();
+    await loadData();
+    await loadTemplateStatus();
+  };
+
+  function bindEvents() {
+    document.getElementById('pc-show-inactive').addEventListener('change', function (e) {
+      showInactive = e.target.checked;
+      renderTable();
+    });
+    document.getElementById('btn-copy-from-active').addEventListener('click', openCopyModal);
+    document.getElementById('btn-save-template').addEventListener('click', saveTemplateId);
+  }
+
+  // ----------------------------------------------------------------
+  // LOAD DATA
+  // ----------------------------------------------------------------
+  async function loadData() {
+    const elLoading = document.getElementById('pc-loading');
+    const elTable = document.getElementById('pc-table-wrap');
+    const elEmpty = document.getElementById('pc-empty');
+
+    elLoading.style.display = 'block';
+    elTable.style.display = 'none';
+    elEmpty.style.display = 'none';
+
+    // 1. Load semua TA
+    const resTA = await App.apiCall('getAcademicYears', {});
+    if (!resTA.success) {
+      App.toast.error('Gagal memuat tahun ajaran: ' + resTA.message);
+      elLoading.style.display = 'none';
+      elEmpty.style.display = 'block';
+      return;
+    }
+    allTA = resTA.data || [];
+
+    // 2. Load setting per TA
+    allSettings = [];
+    for (let i = 0; i < allTA.length; i++) {
+      const ta = allTA[i];
+      const resSetting = await App.apiCall('getReportSetting', {
+        id_tahun_ajaran: ta.id_tahun_ajaran
+      });
+      allSettings.push({
+        ta: ta,
+        setting: resSetting.success ? resSetting.data : null
+      });
+    }
+
+    elLoading.style.display = 'none';
+    renderTable();
+  }
+
+  // ----------------------------------------------------------------
+  // TEMPLATE GOOGLE DOC
+  // ----------------------------------------------------------------
+  async function loadTemplateStatus() {
+    const elStatus = document.getElementById('template-status');
+    const elInput = document.getElementById('inp-template-id');
+    if (!elStatus || !elInput) return;
+
+    try {
+      const res = await App.apiCall('getReportTemplateStatus', {});
+      if (!res.success) {
+        elStatus.innerHTML = '<span class="text-xs text-danger">Gagal memuat status template: ' + res.message + '</span>';
+        return;
+      }
+      const data = res.data || {};
+      if (!data.configured) {
+        elStatus.innerHTML = '<span class="text-xs text-warning">⚠️ Belum dikonfigurasi</span>';
+        elInput.value = '';
+        return;
+      }
+      elStatus.innerHTML = '<span class="text-xs text-success">✓ Terkonfigurasi: ' +
+        App.escapeHtml(data.name || '') + ' (' + App.escapeHtml(data.id || '') + ')</span>';
+      elInput.value = data.id || '';
+    } catch (e) {
+      elStatus.innerHTML = '<span class="text-xs text-danger">Error: ' + e.message + '</span>';
+    }
+  }
+
+  async function saveTemplateId() {
+    const elInput = document.getElementById('inp-template-id');
+    const elStatus = document.getElementById('template-status');
+    const templateId = elInput.value.trim();
+    if (!templateId) {
+      App.toast.warning('ID Template belum diisi');
+      return;
+    }
+    const btn = document.getElementById('btn-save-template');
+    const orig = btn.textContent;
+    btn.disabled = true;
+    btn.textContent = 'Menyimpan...';
+    try {
+      const res = await App.apiCall('setReportTemplateId', { templateId: templateId });
+      btn.disabled = false;
+      btn.textContent = orig;
+      if (res.success) {
+        App.toast.success('Template rapor disimpan');
+        await loadTemplateStatus();
+      } else {
+        App.toast.error(res.message);
+      }
+    } catch (e) {
+      btn.disabled = false;
+      btn.textContent = orig;
+      App.toast.error(e.message);
+    }
+  }
+
+  // ----------------------------------------------------------------
+  // RENDER TABEL
+  // ----------------------------------------------------------------
+  function renderTable() {
+    const elTbody = document.getElementById('pc-tbody');
+    const elTable = document.getElementById('pc-table-wrap');
+    const elEmpty = document.getElementById('pc-empty');
+    const elCount = document.getElementById('pc-count');
+
+    let list = allSettings;
+    if (!showInactive) {
+      list = list.filter(function (s) {
+        return String(s.ta.aktif).toUpperCase() === 'TRUE';
+      });
+    }
+
+    // Sort: TA desc, Ganjil dulu
+    list = list.slice().sort(function (a, b) {
+      if (a.ta.tahun_ajaran !== b.ta.tahun_ajaran) {
+        return String(b.ta.tahun_ajaran).localeCompare(String(a.ta.tahun_ajaran));
+      }
+      return a.ta.semester === 'Ganjil' ? -1 : 1;
+    });
+
+    elCount.textContent = list.length;
+
+    if (list.length === 0) {
+      elTable.style.display = 'none';
+      elEmpty.style.display = 'block';
+      return;
+    }
+
+    let html = '';
+    list.forEach(function (s, idx) {
+      const isActive = String(s.ta.aktif).toUpperCase() === 'TRUE';
+      const taLabel = s.ta.tahun_ajaran + ' ' + s.ta.semester +
+        (isActive ? ' <span class="badge badge-success">Aktif</span>' : '');
+      const set = s.setting;
+
+      const tempat = set ? App.escapeHtml(set.tempat || '-') : '<span class="text-muted text-xs">Belum diset</span>';
+      const tanggal = set ? App.formatDate(set.tanggal) || '-' : '<span class="text-muted text-xs">-</span>';
+      const modeTTD = set
+        ? (set.signature_mode === 'scan'
+            ? '<span class="badge badge-info">Scan</span>'
+            : '<span class="badge badge-secondary">Basah</span>')
+        : '<span class="text-muted text-xs">-</span>';
+      const showNo = set
+        ? (set.show_number ? '<span class="badge badge-success">✓</span>' : '<span class="badge badge-secondary">✗</span>')
+        : '<span class="text-muted text-xs">-</span>';
+      const showFoto = set
+        ? (set.show_photo ? '<span class="badge badge-success">✓</span>' : '<span class="badge badge-secondary">✗</span>')
+        : '<span class="text-muted text-xs">-</span>';
+
+      html += '<tr>' +
+        '<td class="text-center">' + (idx + 1) + '</td>' +
+        '<td><b>' + taLabel + '</b></td>' +
+        '<td>' + tempat + '</td>' +
+        '<td>' + tanggal + '</td>' +
+        '<td>' + modeTTD + '</td>' +
+        '<td class="text-center">' + showNo + '</td>' +
+        '<td class="text-center">' + showFoto + '</td>' +
+        '<td class="text-center">' +
+        '<button class="btn btn-outline btn-sm" data-action="edit" data-idta="' + s.ta.id_tahun_ajaran + '">Edit</button>' +
+        '</td>' +
+        '</tr>';
+    });
+
+    elTbody.innerHTML = html;
+    elTable.style.display = 'block';
+    elEmpty.style.display = 'none';
+
+    App.qsa('[data-action="edit"]', elTbody).forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        const idTA = btn.getAttribute('data-idta');
+        const item = allSettings.find(function (s) { return s.ta.id_tahun_ajaran === idTA; });
+        if (item) openEditModal(item);
+      });
+    });
+  }
+
+  // ----------------------------------------------------------------
+  // MODAL: EDIT SETTING
+  // ----------------------------------------------------------------
+  function openEditModal(item) {
+    const ta = item.ta;
+    const set = item.setting || {
+      tempat: '', tanggal: '', signature_mode: 'scan',
+      show_number: true, show_photo: true
+    };
+
+    const bodyHtml = '' +
+      '<div class="mb-3" style="padding:10px; background:#f3f6f9; border-radius:6px;">' +
+        '<div class="text-bold">' + App.escapeHtml(ta.tahun_ajaran + ' - ' + ta.semester) + '</div>' +
+        '<div class="text-xs text-muted">' + (String(ta.aktif).toUpperCase() === 'TRUE' ? 'Semester Aktif' : 'Semester Nonaktif') + '</div>' +
+      '</div>' +
+      '<div class="form-row">' +
+        '<div class="form-group">' +
+          '<label class="form-label">Tempat</label>' +
+          '<input type="text" id="e-tempat" class="form-control" value="' + App.escapeHtml(set.tempat || '') + '" placeholder="Mis: Talegong">' +
+        '</div>' +
+        '<div class="form-group">' +
+          '<label class="form-label">Tanggal</label>' +
+          '<input type="date" id="e-tanggal" class="form-control" value="' + (set.tanggal || '') + '">' +
+        '</div>' +
+      '</div>' +
+      '<div class="form-group">' +
+        '<label class="form-label">Mode Tanda Tangan</label>' +
+        '<select id="e-mode-ttd" class="form-control">' +
+          '<option value="scan"' + (set.signature_mode === 'scan' ? ' selected' : '') + '>Scan (Pakai TTD Digital dari Drive)</option>' +
+          '<option value="basah"' + (set.signature_mode === 'basah' ? ' selected' : '') + '>Basah (Kosongkan Area TTD)</option>' +
+        '</select>' +
+      '</div>' +
+      '<div class="form-group">' +
+        '<label class="form-label">Opsi Tampilan</label>' +
+        '<div style="display:flex; flex-direction:column; gap:6px; margin-top:4px;">' +
+          '<label class="form-check" style="margin:0;">' +
+            '<input type="checkbox" id="e-show-number"' + (set.show_number ? ' checked' : '') + '>' +
+            '<span class="text-sm">Tampilkan Nomor Rapor (NIS)</span>' +
+          '</label>' +
+          '<label class="form-check" style="margin:0;">' +
+            '<input type="checkbox" id="e-show-photo"' + (set.show_photo ? ' checked' : '') + '>' +
+            '<span class="text-sm">Tampilkan Foto Siswa</span>' +
+          '</label>' +
+        '</div>' +
+      '</div>';
+
+    const modal = App.showModal({
+      title: 'Edit Pengaturan Cetak — ' + ta.tahun_ajaran + ' ' + ta.semester,
+      size: 'md',
+      body: bodyHtml,
+      footer:
+        '<button class="btn btn-ghost" data-action="cancel">Batal</button>' +
+        '<button class="btn btn-primary" data-action="save">Simpan</button>'
+    });
+
+    modal.getFooter().querySelector('[data-action="cancel"]').addEventListener('click', modal.close);
+    modal.getFooter().querySelector('[data-action="save"]').addEventListener('click', function () {
+      submitEdit(modal, item);
+    });
+  }
+
+  async function submitEdit(modal, item) {
+    const b = modal.getBody();
+    const payload = {
+      id_tahun_ajaran: item.ta.id_tahun_ajaran,
+      tempat: b.querySelector('#e-tempat').value.trim(),
+      tanggal: b.querySelector('#e-tanggal').value,
+      signature_mode: b.querySelector('#e-mode-ttd').value,
+      show_number: b.querySelector('#e-show-number').checked,
+      show_photo: b.querySelector('#e-show-photo').checked
+    };
+
+    const saveBtn = modal.getFooter().querySelector('[data-action="save"]');
+    const origText = saveBtn.textContent;
+    saveBtn.disabled = true;
+    saveBtn.innerHTML = '<span class="loading"></span> Menyimpan...';
+
+    const res = await App.apiCall('updateReportSetting', payload);
+
+    saveBtn.disabled = false;
+    saveBtn.textContent = origText;
+
+    if (res.success) {
+      App.toast.success('Pengaturan cetak ' + item.ta.tahun_ajaran + ' ' + item.ta.semester + ' disimpan');
+      // Update local state
+      item.setting = Object.assign({}, item.setting || {}, payload);
+      modal.close();
+      renderTable();
+    } else {
+      App.toast.error(res.message);
+    }
+  }
+
+  // ----------------------------------------------------------------
+  // MODAL: SALIN DARI TA AKTIF
+  // ----------------------------------------------------------------
+  function openCopyModal() {
+    const activeTA = allTA.find(function (t) { return String(t.aktif).toUpperCase() === 'TRUE'; });
+    if (!activeTA) {
+      App.toast.warning('Tidak ada tahun ajaran aktif.');
+      return;
+    }
+
+    // TA target = yang belum punya setting atau TA nonaktif
+    const targetList = allSettings.filter(function (s) {
+      return s.ta.id_tahun_ajaran !== activeTA.id_tahun_ajaran;
+    });
+
+    if (targetList.length === 0) {
+      App.toast.info('Tidak ada TA lain untuk disalin.');
+      return;
+    }
+
+    let checkboxHtml = '';
+    targetList.forEach(function (s) {
+      checkboxHtml += '<label class="form-check" style="margin:0; padding:4px 0;">' +
+        '<input type="checkbox" class="copy-target" value="' + s.ta.id_tahun_ajaran + '">' +
+        '<span class="text-sm">' + App.escapeHtml(s.ta.tahun_ajaran + ' ' + s.ta.semester) +
+          (String(s.ta.aktif).toUpperCase() === 'TRUE' ? ' <span class="badge badge-success">Aktif</span>' : '') +
+        '</span>' +
+      '</label>';
+    });
+
+    const bodyHtml = '' +
+      '<div class="form-help mb-3" style="padding:8px; background:#fff3e0; border-radius:4px;">' +
+        '⚠️ Setting dari TA aktif (<b>' + App.escapeHtml(activeTA.tahun_ajaran + ' ' + activeTA.semester) + '</b>) akan disalin ke TA yang dipilih. Setting lama di TA target akan <b>ditimpa</b>.' +
+      '</div>' +
+      '<div class="form-group">' +
+        '<label class="form-label">Pilih TA Target</label>' +
+        '<div style="display:flex; flex-direction:column; gap:4px; max-height:200px; overflow-y:auto; padding:8px; border:1px solid var(--color-border); border-radius:4px;">' +
+          checkboxHtml +
+        '</div>' +
+      '</div>';
+
+    const modal = App.showModal({
+      title: 'Salin Pengaturan dari TA Aktif',
+      size: 'md',
+      body: bodyHtml,
+      footer:
+        '<button class="btn btn-ghost" data-action="cancel">Batal</button>' +
+        '<button class="btn btn-primary" data-action="copy">Salin ke yang Dipilih</button>'
+    });
+
+    modal.getFooter().querySelector('[data-action="cancel"]').addEventListener('click', modal.close);
+    modal.getFooter().querySelector('[data-action="copy"]').addEventListener('click', function () {
+      submitCopy(modal, activeTA);
+    });
+  }
+
+  async function submitCopy(modal, sourceTA) {
+    const selected = App.qsa('.copy-target:checked', modal.getBody());
+    if (selected.length === 0) {
+      App.toast.warning('Pilih minimal 1 TA target.');
+      return;
+    }
+
+    // Ambil setting sumber
+    const sourceItem = allSettings.find(function (s) { return s.ta.id_tahun_ajaran === sourceTA.id_tahun_ajaran; });
+    if (!sourceItem || !sourceItem.setting) {
+      App.toast.error('TA aktif belum punya pengaturan. Set dulu di halaman ini.');
+      return;
+    }
+    const sourceSetting = sourceItem.setting;
+
+    const copyBtn = modal.getFooter().querySelector('[data-action="copy"]');
+    copyBtn.disabled = true;
+    copyBtn.innerHTML = '<span class="loading"></span> Menyalin...';
+
+    let success = 0;
+    let failed = 0;
+
+    for (let i = 0; i < selected.length; i++) {
+      const idTA = selected[i].value;
+      const payload = {
+        id_tahun_ajaran: idTA,
+        tempat: sourceSetting.tempat || '',
+        tanggal: sourceSetting.tanggal || '',
+        signature_mode: sourceSetting.signature_mode || 'scan',
+        show_number: sourceSetting.show_number !== false,
+        show_photo: sourceSetting.show_photo !== false
+      };
+      const res = await App.apiCall('updateReportSetting', payload);
+      if (res.success) {
+        success++;
+        // Update local state
+        const targetItem = allSettings.find(function (s) { return s.ta.id_tahun_ajaran === idTA; });
+        if (targetItem) targetItem.setting = Object.assign({}, targetItem.setting || {}, payload);
+      } else {
+        failed++;
+      }
+    }
+
+    copyBtn.disabled = false;
+    copyBtn.textContent = 'Salin ke yang Dipilih';
+
+    if (failed === 0) {
+      App.toast.success('Setting disalin ke ' + success + ' TA');
+      modal.close();
+      renderTable();
+    } else {
+      App.toast.warning('Berhasil: ' + success + ', Gagal: ' + failed);
+    }
+  }
+
+})();
+</script>

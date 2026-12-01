@@ -1,0 +1,374 @@
+<!-- ============================================================ -->
+<!-- pages/mutasi.html                                             -->
+<!-- ============================================================ -->
+<div data-init="initMutasiPage">
+  <div class="page-header">
+    <div>
+      <h2>Mutasi Siswa</h2>
+      <div class="subtitle">Kelola mutasi masuk, mutasi keluar, dan histori perpindahan siswa</div>
+    </div>
+  </div>
+
+  <!-- TABS -->
+  <div class="card">
+    <div class="card-body">
+      <div class="tabs" id="mutasi-tabs">
+        <button type="button" class="tab active" data-tab="riwayat">📋 Riwayat Mutasi</button>
+        <button type="button" class="tab" data-tab="masuk">📥 Mutasi Masuk</button>
+        <button type="button" class="tab" data-tab="keluar">📤 Mutasi Keluar</button>
+      </div>
+
+      <!-- TAB 1: RIWAYAT -->
+      <div class="tab-panel active" data-panel="riwayat">
+        <div class="d-flex gap-2 flex-wrap align-center mb-3">
+          <select id="mutasi-filter-jenis" class="form-control" style="max-width:200px;">
+            <option value="">Semua Jenis</option>
+            <option value="Masuk">Mutasi Masuk</option>
+            <option value="Keluar">Mutasi Keluar</option>
+          </select>
+          <input type="text" id="mutasi-search" class="form-control" placeholder="Cari nama siswa atau sekolah..." style="max-width:280px;">
+        </div>
+        <div id="riwayat-loading" class="text-center" style="padding:20px;">
+          <div class="loading loading-dark" style="width:20px;height:20px;border-width:2px;"></div>
+        </div>
+        <div id="riwayat-table-wrap" class="table-wrapper" style="display:none;">
+          <table class="table table-compact">
+            <thead>
+              <tr>
+                <th style="width:40px;">No</th>
+                <th>Nama Siswa</th>
+                <th>NIS</th>
+                <th style="width:100px;">Jenis</th>
+                <th style="width:110px;">Tanggal</th>
+                <th>Sekolah Asal/Tujuan</th>
+                <th>Keterangan</th>
+              </tr>
+            </thead>
+            <tbody id="riwayat-tbody"></tbody>
+          </table>
+        </div>
+        <div id="riwayat-empty" style="display:none;" class="table-empty">Belum ada data mutasi.</div>
+      </div>
+
+      <!-- TAB 2: MUTASI MASUK -->
+      <div class="tab-panel" data-panel="masuk">
+        <div class="form-help mb-3" style="padding:8px; background:#e8f5e9; border-radius:4px;">
+          💡 <b>Mutasi Masuk</b> akan membuat data siswa baru, membuat riwayat kelas, dan mencatat log mutasi secara otomatis.
+        </div>
+        <form id="form-mutasi-masuk">
+          <div class="form-row">
+            <div class="form-group">
+              <label class="form-label">Nama Lengkap <span class="required">*</span></label>
+              <input type="text" id="m-in-nama" class="form-control" required>
+            </div>
+            <div class="form-group">
+              <label class="form-label">Jenis Kelamin <span class="required">*</span></label>
+              <select id="m-in-jk" class="form-control" required>
+                <option value="">- Pilih -</option>
+                <option value="L">Laki-laki</option>
+                <option value="P">Perempuan</option>
+              </select>
+            </div>
+          </div>
+          <div class="form-row">
+            <div class="form-group">
+              <label class="form-label">NIS <span class="required">*</span></label>
+              <input type="text" id="m-in-nis" class="form-control" required>
+            </div>
+            <div class="form-group">
+              <label class="form-label">NISN <span class="required">*</span></label>
+              <input type="text" id="m-in-nisn" class="form-control" required>
+            </div>
+          </div>
+          <div class="form-row">
+            <div class="form-group">
+              <label class="form-label">Kelas Masuk <span class="required">*</span></label>
+              <input type="text" id="m-in-kelas" class="form-control" placeholder="Mis: 7A, 8B" required>
+            </div>
+            <div class="form-group">
+              <label class="form-label">Sekolah Asal <span class="required">*</span></label>
+              <input type="text" id="m-in-sekolah" class="form-control" required>
+            </div>
+          </div>
+          <div class="form-row">
+            <div class="form-group">
+              <label class="form-label">Tanggal Mutasi <span class="required">*</span></label>
+              <input type="date" id="m-in-tanggal" class="form-control" required>
+            </div>
+            <div class="form-group">
+              <label class="form-label">Keterangan</label>
+              <input type="text" id="m-in-ket" class="form-control" placeholder="Mis: Pindah domisili">
+            </div>
+          </div>
+          <div class="d-flex justify-end mt-3">
+            <button type="submit" class="btn btn-primary">
+              <span class="loading d-none" id="load-masuk"></span>
+              Proses Mutasi Masuk
+            </button>
+          </div>
+        </form>
+      </div>
+
+      <!-- TAB 3: MUTASI KELUAR -->
+      <div class="tab-panel" data-panel="keluar">
+        <div class="form-help mb-3" style="padding:8px; background:#fff3e0; border-radius:4px;">
+          ⚠️ <b>Mutasi Keluar</b> akan mengubah status siswa menjadi "Mutasi Keluar" dan `aktif=FALSE`. Pastikan siswa yang dipilih benar.
+        </div>
+        <form id="form-mutasi-keluar">
+          <div class="form-group">
+            <label class="form-label">Pilih Siswa <span class="required">*</span></label>
+            <select id="m-out-siswa" class="form-control" required>
+              <option value="">Memuat daftar siswa...</option>
+            </select>
+          </div>
+          <div class="form-row">
+            <div class="form-group">
+              <label class="form-label">Sekolah Tujuan <span class="required">*</span></label>
+              <input type="text" id="m-out-sekolah" class="form-control" required>
+            </div>
+            <div class="form-group">
+              <label class="form-label">Tanggal Mutasi <span class="required">*</span></label>
+              <input type="date" id="m-out-tanggal" class="form-control" required>
+            </div>
+          </div>
+          <div class="form-group">
+            <label class="form-label">Keterangan</label>
+            <input type="text" id="m-out-ket" class="form-control" placeholder="Mis: Mengikuti orang tua pindah tugas">
+          </div>
+          <div class="d-flex justify-end mt-3">
+            <button type="submit" class="btn btn-danger">
+              <span class="loading d-none" id="load-keluar"></span>
+              Proses Mutasi Keluar
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ==================================================================
+MUTASI PAGE
+- Admin only
+- Tab 1: Riwayat Mutasi (getMutationHistory)
+- Tab 2: Mutasi Masuk (createMutationIn)
+- Tab 3: Mutasi Keluar (createMutationOut)
+================================================================== */
+(function () {
+  'use strict';
+
+  let allHistory = [];
+  let activeStudents = [];
+
+  // ----------------------------------------------------------------
+  // INIT
+  // ----------------------------------------------------------------
+  window.initMutasiPage = async function () {
+    bindTabs();
+    bindForms();
+    await loadHistory();
+    await loadActiveStudents();
+  };
+
+  function bindTabs() {
+    const tabs = App.qsa('.tab', document.getElementById('mutasi-tabs'));
+    const panels = App.qsa('.tab-panel');
+    tabs.forEach(function (tab) {
+      tab.addEventListener('click', function () {
+        const target = tab.getAttribute('data-tab');
+        tabs.forEach(function (t) { t.classList.remove('active'); });
+        panels.forEach(function (p) {
+          if (p.getAttribute('data-panel') === target) p.classList.add('active');
+          else p.classList.remove('active');
+        });
+        tab.classList.add('active');
+      });
+    });
+
+    // Bind filter & search for riwayat
+    document.getElementById('mutasi-filter-jenis').addEventListener('change', renderHistory);
+    document.getElementById('mutasi-search').addEventListener('input', App.debounce(renderHistory, 250));
+  }
+
+  function bindForms() {
+    document.getElementById('form-mutasi-masuk').addEventListener('submit', submitMasuk);
+    document.getElementById('form-mutasi-keluar').addEventListener('submit', submitKeluar);
+    
+    // Set default tanggal hari ini
+    const today = new Date().toISOString().slice(0, 10);
+    document.getElementById('m-in-tanggal').value = today;
+    document.getElementById('m-out-tanggal').value = today;
+  }
+
+  // ----------------------------------------------------------------
+  // LOAD DATA
+  // ----------------------------------------------------------------
+  async function loadHistory() {
+    const elLoading = document.getElementById('riwayat-loading');
+    const elTable = document.getElementById('riwayat-table-wrap');
+    const elEmpty = document.getElementById('riwayat-empty');
+
+    elLoading.style.display = 'block';
+    elTable.style.display = 'none';
+    elEmpty.style.display = 'none';
+
+    const res = await App.apiCall('getMutationHistory', {});
+    elLoading.style.display = 'none';
+
+    if (res.success) {
+      allHistory = res.data || [];
+      renderHistory();
+    } else {
+      App.toast.error('Gagal memuat riwayat: ' + res.message);
+      elEmpty.style.display = 'block';
+    }
+  }
+
+  async function loadActiveStudents() {
+    const res = await App.apiCall('getStudents', { includeInactive: false });
+    if (res.success && res.data && res.data.students) {
+      activeStudents = res.data.students;
+      const sel = document.getElementById('m-out-siswa');
+      sel.innerHTML = '<option value="">- Pilih Siswa -</option>';
+      activeStudents.forEach(function (s) {
+        const opt = document.createElement('option');
+        opt.value = s.id_siswa;
+        opt.textContent = s.nama_lengkap + ' (' + (s.nis || '-') + ') - ' + (s.kelas_saat_ini || 'Tanpa Kelas');
+        sel.appendChild(opt);
+      });
+    }
+  }
+
+  // ----------------------------------------------------------------
+  // RENDER RIWAYAT
+  // ----------------------------------------------------------------
+  function renderHistory() {
+    const elTbody = document.getElementById('riwayat-tbody');
+    const elTable = document.getElementById('riwayat-table-wrap');
+    const elEmpty = document.getElementById('riwayat-empty');
+    const filterJenis = document.getElementById('mutasi-filter-jenis').value;
+    const search = document.getElementById('mutasi-search').value.toLowerCase();
+
+    let list = allHistory;
+    if (filterJenis) list = list.filter(function (h) { return h.jenis_mutasi === filterJenis; });
+    if (search) {
+      list = list.filter(function (h) {
+        return String(h.nama_lengkap || '').toLowerCase().indexOf(search) !== -1
+            || String(h.sekolah_tujuan || '').toLowerCase().indexOf(search) !== -1;
+      });
+    }
+
+    if (list.length === 0) {
+      elTable.style.display = 'none';
+      elEmpty.style.display = 'block';
+      return;
+    }
+
+    let html = '';
+    list.forEach(function (h, idx) {
+      const jenisBadge = h.jenis_mutasi === 'Masuk'
+        ? '<span class="badge badge-success">Masuk</span>'
+        : '<span class="badge badge-warning">Keluar</span>';
+      
+      html += '<tr>' +
+        '<td class="text-center">' + (idx + 1) + '</td>' +
+        '<td><b>' + App.escapeHtml(h.nama_lengkap) + '</b></td>' +
+        '<td>' + App.escapeHtml(h.nis || '-') + '</td>' +
+        '<td>' + jenisBadge + '</td>' +
+        '<td>' + App.formatDate(h.tanggal_mutasi) + '</td>' +
+        '<td>' + App.escapeHtml(h.sekolah_tujuan || '-') + '</td>' +
+        '<td class="text-xs text-muted">' + App.escapeHtml(h.keterangan || '-') + '</td>' +
+        '</tr>';
+    });
+
+    elTbody.innerHTML = html;
+    elTable.style.display = 'block';
+    elEmpty.style.display = 'none';
+  }
+
+  // ----------------------------------------------------------------
+  // SUBMIT MUTASI MASUK
+  // ----------------------------------------------------------------
+  async function submitMasuk(e) {
+    e.preventDefault();
+    const payload = {
+      nama_lengkap: document.getElementById('m-in-nama').value.trim(),
+      jenis_kelamin: document.getElementById('m-in-jk').value,
+      nis: document.getElementById('m-in-nis').value.trim(),
+      nisn: document.getElementById('m-in-nisn').value.trim(),
+      kelas_masuk: document.getElementById('m-in-kelas').value.trim(),
+      sekolah_asal: document.getElementById('m-in-sekolah').value.trim(),
+      tanggal_mutasi: document.getElementById('m-in-tanggal').value,
+      keterangan: document.getElementById('m-in-ket').value.trim()
+    };
+
+    const btn = e.target.querySelector('button[type="submit"]');
+    const loader = document.getElementById('load-masuk');
+    btn.disabled = true;
+    loader.classList.remove('d-none');
+
+    const res = await App.apiCall('createMutationIn', payload);
+    btn.disabled = false;
+    loader.classList.add('d-none');
+
+    if (res.success) {
+      App.toast.success('Mutasi masuk berhasil diproses. Siswa baru telah dibuat.');
+      e.target.reset();
+      document.getElementById('m-in-tanggal').value = new Date().toISOString().slice(0, 10);
+      await loadHistory();
+      await loadActiveStudents(); // Refresh dropdown mutasi keluar
+    } else {
+      App.toast.error(res.message);
+    }
+  }
+
+  // ----------------------------------------------------------------
+  // SUBMIT MUTASI KELUAR
+  // ----------------------------------------------------------------
+  async function submitKeluar(e) {
+    e.preventDefault();
+    const idSiswa = document.getElementById('m-out-siswa').value;
+    if (!idSiswa) {
+      App.toast.error('Pilih siswa terlebih dahulu');
+      return;
+    }
+
+    const siswa = activeStudents.find(function (s) { return s.id_siswa === idSiswa; });
+    const ok = await App.confirmDialog({
+      title: 'Konfirmasi Mutasi Keluar',
+      message: 'Yakin memproses mutasi keluar untuk "' + (siswa ? siswa.nama_lengkap : '') + '"? Status siswa akan berubah menjadi Mutasi Keluar dan akun menjadi nonaktif.',
+      confirmText: 'Ya, Proses',
+      type: 'danger'
+    });
+    if (!ok) return;
+
+    const payload = {
+      id_siswa: idSiswa,
+      sekolah_tujuan: document.getElementById('m-out-sekolah').value.trim(),
+      tanggal_mutasi: document.getElementById('m-out-tanggal').value,
+      keterangan: document.getElementById('m-out-ket').value.trim()
+    };
+
+    const btn = e.target.querySelector('button[type="submit"]');
+    const loader = document.getElementById('load-keluar');
+    btn.disabled = true;
+    loader.classList.remove('d-none');
+
+    const res = await App.apiCall('createMutationOut', payload);
+    btn.disabled = false;
+    loader.classList.add('d-none');
+
+    if (res.success) {
+      App.toast.success('Mutasi keluar berhasil diproses.');
+      e.target.reset();
+      document.getElementById('m-out-tanggal').value = new Date().toISOString().slice(0, 10);
+      await loadHistory();
+      await loadActiveStudents(); // Refresh dropdown
+    } else {
+      App.toast.error(res.message);
+    }
+  }
+
+})();
+</script>

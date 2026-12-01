@@ -1,0 +1,420 @@
+<!-- ============================================================ -->
+<!-- pages/cetak-buku-induk.html (REVISI — fix endpoint)           -->
+<!-- ============================================================ -->
+<div data-init="initCetakBukuIndukPage">
+  <div class="page-header">
+    <div>
+      <h2>Cetak Buku Induk</h2>
+      <div class="subtitle">Preview dan cetak buku induk siswa per kelas atau per siswa</div>
+    </div>
+  </div>
+
+  <!-- FILTER -->
+  <div class="card">
+    <div class="card-body">
+      <div class="form-row-3">
+        <div class="form-group" id="wrap-filter-ta" style="display:none;">
+          <label class="form-label">Tahun Ajaran</label>
+          <select id="bi-filter-ta" class="form-control">
+            <option value="">Memuat...</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Kelas <span class="required">*</span></label>
+          <select id="bi-filter-kelas" class="form-control">
+            <option value="">Memuat...</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Siswa (opsional)</label>
+          <select id="bi-filter-siswa" class="form-control">
+            <option value="">— Pilih Siswa untuk Preview/Cetak —</option>
+          </select>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- AKSI PENCETAKAN -->
+  <div class="card" id="card-actions" style="display:none;">
+    <div class="card-header">
+      <h3>Aksi Pencetakan</h3>
+    </div>
+    <div class="card-body">
+      <div class="form-help mb-3" style="padding:8px; background:#e3f2fd; border-radius:4px;">
+        💡 <b>Preview</b> membuka modal HTML (data dari backend). <b>Download PDF</b> menghasilkan file PDF siap cetak.
+        Untuk cetak massal 1 kelas, gunakan tombol "Download PDF (1 Kelas - Gabung)".
+      </div>
+      <div class="d-flex gap-2 flex-wrap">
+        <button class="btn btn-outline" id="btn-preview" disabled>
+          👁 Preview Buku Induk
+        </button>
+        <button class="btn btn-primary" id="btn-download-one" disabled>
+          <span class="loading d-none" id="load-download-one"></span>
+          ⬇ Download PDF (Siswa Ini)
+        </button>
+        <button class="btn btn-accent" id="btn-download-all" disabled>
+          <span class="loading d-none" id="load-download-all"></span>
+          ⬇ Download PDF (1 Kelas - Gabung)
+        </button>
+      </div>
+      <div id="action-status" class="mt-3 text-sm text-muted">
+        Pilih kelas dan siswa untuk mengaktifkan tombol.
+      </div>
+    </div>
+  </div>
+
+  <!-- EMPTY STATE -->
+  <div class="card" id="card-empty-state" style="display:none;">
+    <div class="card-body text-center" style="padding:40px;">
+      <p class="text-muted mb-2">Belum ada kelas yang dapat Anda akses.</p>
+      <p class="text-sm text-muted">Wali kelas hanya dapat mencetak buku induk kelas yang diampunya.</p>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ==================================================================
+CETAK BUKU INDUK PAGE (REVISI)
+- Fix: pakai endpoint yang benar (getStudentDetail, generateStudentBookPDF)
+- Hapus tombol download massal (belum ada di backend)
+- Preview: render HTML sederhana dari data getStudentDetail
+================================================================== */
+(function () {
+  'use strict';
+
+  let allTA = [];
+  let allClasses = [];
+  let currentTA = null;
+  let currentKelas = null;
+  let currentSiswa = null;
+  let siswaList = [];
+  let isAdmin = false;
+  let isKepsek = false;
+
+  // ----------------------------------------------------------------
+  // INIT
+  // ----------------------------------------------------------------
+  window.initCetakBukuIndukPage = async function () {
+    isAdmin = App.session.hasRole('admin');
+    isKepsek = App.session.hasRole('kepala_sekolah');
+    bindEvents();
+    await loadReferences();
+    await initDefaultSelection();
+  };
+
+  function bindEvents() {
+    document.getElementById('bi-filter-ta').addEventListener('change', onTaChange);
+    document.getElementById('bi-filter-kelas').addEventListener('change', onKelasChange);
+    document.getElementById('bi-filter-siswa').addEventListener('change', onSiswaChange);
+    document.getElementById('btn-preview').addEventListener('click', doPreview);
+    document.getElementById('btn-download-one').addEventListener('click', doDownloadOne);
+    document.getElementById('btn-download-all').addEventListener('click', doDownloadAll);
+  }
+
+  // ----------------------------------------------------------------
+  // LOAD REFERENCES
+  // ----------------------------------------------------------------
+  async function loadReferences() {
+    const [resTA, resKelas] = await Promise.all([
+      App.apiCall('getAcademicYears', {}),
+      App.apiCall('getClasses', { includeInactive: false })
+    ]);
+
+    if (resTA.success) allTA = resTA.data || [];
+    if (resKelas.success) allClasses = resKelas.data || [];
+
+    populateTADropdown();
+    populateKelasDropdown();
+  }
+
+  function populateTADropdown() {
+    if (!isAdmin) return;
+    const sel = document.getElementById('bi-filter-ta');
+    document.getElementById('wrap-filter-ta').style.display = 'block';
+    sel.innerHTML = '';
+    let activeTa = null;
+    allTA.forEach(function (t) {
+      const isActive = String(t.aktif).toUpperCase() === 'TRUE';
+      if (isActive) activeTa = t;
+      const opt = document.createElement('option');
+      opt.value = t.id_tahun_ajaran;
+      opt.textContent = t.tahun_ajaran + ' - ' + t.semester + (isActive ? ' (Aktif)' : '');
+      sel.appendChild(opt);
+    });
+    if (activeTa) sel.value = activeTa.id_tahun_ajaran;
+  }
+
+  function populateKelasDropdown() {
+    const sel = document.getElementById('bi-filter-kelas');
+    sel.innerHTML = '<option value="">- Pilih Kelas -</option>';
+    if (isAdmin || isKepsek) {
+      allClasses.forEach(function (k) {
+        const opt = document.createElement('option');
+        opt.value = k.id_kelas;
+        opt.textContent = k.nama_kelas;
+        sel.appendChild(opt);
+      });
+    }
+  }
+
+  async function initDefaultSelection() {
+    if (isAdmin) {
+      const taSel = document.getElementById('bi-filter-ta');
+      if (taSel.value) currentTA = allTA.find(function (t) { return t.id_tahun_ajaran === taSel.value; });
+    } else if (isKepsek) {
+      currentTA = allTA.find(function (t) { return String(t.aktif).toUpperCase() === 'TRUE'; });
+    } else {
+      const res = await App.apiCall('getMyHomeroomClass', {});
+      if (res.success && res.data && res.data.length > 0) {
+        const sel = document.getElementById('bi-filter-kelas');
+        sel.innerHTML = '';
+        res.data.forEach(function (w) {
+          const opt = document.createElement('option');
+          opt.value = w.id_kelas;
+          opt.textContent = w.nama_kelas;
+          sel.appendChild(opt);
+        });
+        sel.value = res.data[0].id_kelas;
+        currentTA = allTA.find(function (t) { return String(t.aktif).toUpperCase() === 'TRUE'; });
+        onKelasChange();
+      } else {
+        document.getElementById('card-empty-state').style.display = 'block';
+      }
+    }
+  }
+
+  // ----------------------------------------------------------------
+  // FILTER CHANGE HANDLERS
+  // ----------------------------------------------------------------
+  function onTaChange() {
+    const taSel = document.getElementById('bi-filter-ta');
+    currentTA = allTA.find(function (t) { return t.id_tahun_ajaran === taSel.value; });
+    document.getElementById('bi-filter-kelas').value = '';
+    document.getElementById('bi-filter-siswa').value = '';
+    siswaList = [];
+    updateActionButtons();
+  }
+
+  async function onKelasChange() {
+    const idKelas = document.getElementById('bi-filter-kelas').value;
+    if (!idKelas) {
+      currentKelas = null;
+      siswaList = [];
+      document.getElementById('bi-filter-siswa').innerHTML =
+        '<option value="">— Pilih Kelas dulu —</option>';
+      document.getElementById('card-actions').style.display = 'none';
+      updateActionButtons();
+      return;
+    }
+    currentKelas = allClasses.find(function (k) { return k.id_kelas === idKelas; });
+    await loadSiswaList();
+  }
+
+  async function loadSiswaList() {
+    if (!currentKelas || !currentTA) return;
+    const res = await App.apiCall('getStudents', {
+      id_kelas: currentKelas.id_kelas,
+      id_tahun_ajaran: currentTA.id_tahun_ajaran,
+      includeInactive: false
+    });
+
+    const sel = document.getElementById('bi-filter-siswa');
+    sel.innerHTML = '<option value="">— Pilih Siswa untuk Preview/Cetak —</option>';
+
+    if (res.success && res.data && res.data.students) {
+      siswaList = res.data.students;
+      siswaList.forEach(function (s) {
+        const opt = document.createElement('option');
+        opt.value = s.id_siswa;
+        opt.textContent = s.nama_lengkap + ' (' + (s.nis || '-') + ')';
+        sel.appendChild(opt);
+      });
+    } else {
+      siswaList = [];
+    }
+
+    document.getElementById('card-actions').style.display = 'block';
+    updateActionButtons();
+  }
+
+  function onSiswaChange() {
+    const idSiswa = document.getElementById('bi-filter-siswa').value;
+    currentSiswa = idSiswa ? siswaList.find(function (s) { return s.id_siswa === idSiswa; }) : null;
+    updateActionButtons();
+  }
+
+  function updateActionButtons() {
+    const btnPreview = document.getElementById('btn-preview');
+    const btnDownloadOne = document.getElementById('btn-download-one');
+    const btnDownloadAll = document.getElementById('btn-download-all');
+    const statusEl = document.getElementById('action-status');
+
+    if (!currentKelas) {
+      btnPreview.disabled = true;
+      btnDownloadOne.disabled = true;
+      btnDownloadAll.disabled = true;
+      statusEl.textContent = 'Pilih kelas untuk mengaktifkan tombol.';
+      return;
+    }
+
+    btnDownloadAll.disabled = false;
+
+    if (currentSiswa) {
+      btnPreview.disabled = false;
+      btnDownloadOne.disabled = false;
+      statusEl.innerHTML = 'Siswa terpilih: <b>' + App.escapeHtml(currentSiswa.nama_lengkap) +
+        '</b>. Tombol Preview & Download aktif.';
+    } else {
+      btnPreview.disabled = true;
+      btnDownloadOne.disabled = true;
+      statusEl.innerHTML = 'Kelas: <b>' + App.escapeHtml(currentKelas.nama_kelas) +
+        '</b> (' + siswaList.length + ' siswa). Pilih siswa untuk Preview/Download 1, atau langsung Download 1 Kelas.';
+    }
+  }
+
+  // ----------------------------------------------------------------
+  // PREVIEW (pakai getStudentDetail)
+  // ----------------------------------------------------------------
+  async function doPreview() {
+    if (!currentSiswa) return;
+    App.showLoading();
+    const res = await App.apiCall('getStudentDetail', {
+      id_siswa: currentSiswa.id_siswa
+    });
+    App.hideLoading();
+
+    if (!res.success) {
+      App.toast.error('Gagal memuat data: ' + res.message);
+      return;
+    }
+
+    const html = buildPreviewHtml(res.data);
+    const modal = App.showModal({
+      title: 'Preview Buku Induk — ' + currentSiswa.nama_lengkap,
+      size: 'xl',
+      body: '<div style="border:1px solid var(--color-border); padding:16px; background:#fff; max-height:70vh; overflow:auto;">' + html + '</div>',
+      footer: '<button class="btn btn-ghost" data-action="close">Tutup</button>'
+    });
+    modal.getFooter().querySelector('[data-action="close"]').addEventListener('click', function (e) {
+      e.target.closest('.modal-overlay').querySelector('.modal-close').click();
+    });
+  }
+
+  function buildPreviewHtml(s) {
+    // s = response dari getStudentDetail
+    const riwayat = s.riwayat_kelas || [];
+    let riwayatRows = '';
+    riwayat.forEach(function (r) {
+      riwayatRows += '<tr>' +
+        '<td>' + App.escapeHtml(r.tahun_ajaran || '-') + '</td>' +
+        '<td>' + App.escapeHtml(r.nama_kelas || '-') + '</td>' +
+        '<td>' + App.escapeHtml(r.status || '-') + '</td>' +
+        '<td>' + (r.aktif ? '<span class="badge badge-success">Aktif</span>' : '<span class="badge badge-secondary">Selesai</span>') + '</td>' +
+        '</tr>';
+    });
+
+    let html = '<div style="font-family:serif; font-size:12px; color:#000;">';
+    html += '<div style="text-align:center; border-bottom:2px solid #000; padding-bottom:12px; margin-bottom:16px;">';
+    html += '<h3 style="margin:0;">BUKU INDUK PESERTA DIDIK</h3>';
+    html += '<p style="margin:4px 0 0;">' + App.escapeHtml(s.nama_lengkap || '-') + '</p>';
+    html += '</div>';
+
+    html += '<h4 style="border-bottom:1px solid #000; padding-bottom:4px;">A. Identitas Siswa</h4>';
+    html += '<table style="width:100%; margin-bottom:12px;">';
+    html += '<tr><td style="width:160px;">Nama Lengkap</td><td>: <b>' + App.escapeHtml(s.nama_lengkap || '-') + '</b></td></tr>';
+    html += '<tr><td>NIS / NISN</td><td>: ' + App.escapeHtml(s.nis || '-') + ' / ' + App.escapeHtml(s.nisn || '-') + '</td></tr>';
+    html += '<tr><td>Tempat, Tanggal Lahir</td><td>: ' + App.escapeHtml(s.tempat_lahir || '-') + ', ' + App.escapeHtml(s.tanggal_lahir || '-') + '</td></tr>';
+    html += '<tr><td>Jenis Kelamin</td><td>: ' + App.escapeHtml(s.jenis_kelamin || '-') + '</td></tr>';
+    html += '<tr><td>Agama</td><td>: ' + App.escapeHtml(s.agama || '-') + '</td></tr>';
+    html += '<tr><td>Alamat</td><td>: ' + App.escapeHtml(s.alamat || '-') + '</td></tr>';
+    html += '<tr><td>Nama Ayah / Ibu</td><td>: ' + App.escapeHtml(s.nama_ayah || '-') + ' / ' + App.escapeHtml(s.nama_ibu || '-') + '</td></tr>';
+    html += '<tr><td>Sekolah Asal</td><td>: ' + App.escapeHtml(s.sekolah_asal || '-') + '</td></tr>';
+    html += '<tr><td>Tanggal Diterima</td><td>: ' + App.escapeHtml(s.tanggal_diterima || '-') + '</td></tr>';
+    html += '<tr><td>Status</td><td>: ' + App.escapeHtml(s.status_siswa || '-') + '</td></tr>';
+    html += '</table>';
+
+    html += '<h4 style="border-bottom:1px solid #000; padding-bottom:4px;">B. Riwayat Kelas</h4>';
+    if (riwayat.length === 0) {
+      html += '<p style="font-style:italic; color:#666;">Belum ada riwayat kelas.</p>';
+    } else {
+      html += '<table border="1" cellpadding="4" style="width:100%; border-collapse:collapse; margin-bottom:12px;">';
+      html += '<thead><tr><th>Tahun Ajaran</th><th>Kelas</th><th>Status</th><th>Aktif</th></tr></thead>';
+      html += '<tbody>' + riwayatRows + '</tbody>';
+      html += '</table>';
+    }
+
+    html += '<p style="color:#666; font-size:10px; margin-top:20px;">Dibuat oleh sistem E-Rapor SMPN 2 Talegong.</p>';
+    html += '</div>';
+    return html;
+  }
+
+  // ----------------------------------------------------------------
+  // DOWNLOAD PDF (1 SISWA) — pakai generateStudentBookPDF
+  // ----------------------------------------------------------------
+  async function doDownloadOne() {
+    if (!currentSiswa) return;
+    const btn = document.getElementById('btn-download-one');
+    const loader = document.getElementById('load-download-one');
+    btn.disabled = true;
+    loader.classList.remove('d-none');
+
+    const res = await App.apiCall('generateStudentBookPDF', {
+      id_siswa: currentSiswa.id_siswa,
+      id_tahun_ajaran: currentTA ? currentTA.id_tahun_ajaran : undefined
+    });
+
+    btn.disabled = false;
+    loader.classList.add('d-none');
+
+    if (res.success && res.data) {
+      App.downloadBase64(res.data.base64, res.data.filename, res.data.mimeType);
+      App.toast.success('PDF buku induk berhasil diunduh');
+    } else {
+      App.toast.error(res.message || 'Gagal generate PDF');
+    }
+  }
+
+  // ----------------------------------------------------------------
+  // DOWNLOAD PDF (1 KELAS - GABUNG) — pakai generateAllStudentBookPDF
+  // ----------------------------------------------------------------
+  async function doDownloadAll() {
+    if (!currentKelas || !currentTA) return;
+    if (siswaList.length === 0) {
+      App.toast.warning('Tidak ada siswa aktif di kelas ini.');
+      return;
+    }
+    const ok = await App.confirmDialog({
+      title: 'Download PDF Massal',
+      message: 'Generate PDF gabungan buku induk untuk ' + siswaList.length +
+        ' siswa di kelas ' + currentKelas.nama_kelas + '? Proses bisa memakan waktu 10-30 detik.',
+      confirmText: 'Ya, Generate',
+      type: 'info'
+    });
+    if (!ok) return;
+    App.showLoading();
+    const overlayMsg = document.createElement('div');
+    overlayMsg.style.cssText = 'position:fixed;top:50%;left:50%;transform:translate(-50%,-50%);' +
+      'background:white;padding:20px 30px;border-radius:8px;box-shadow:0 4px 16px rgba(0,0,0,0.2);' +
+      'z-index:1600;font-size:1rem;text-align:center;';
+    overlayMsg.innerHTML = '<div class="loading loading-dark" style="width:32px;height:32px;' +
+      'border-width:3px;margin:0 auto 12px;"></div>' +
+      '<div>Sedang menggabungkan PDF untuk ' + siswaList.length + ' siswa...</div>' +
+      '<div class="text-sm text-muted mt-2">Mohon tunggu, jangan tutup halaman.</div>';
+    document.body.appendChild(overlayMsg);
+    const res = await App.apiCall('generateAllStudentBookPDF', {
+      id_kelas: currentKelas.id_kelas,
+      id_tahun_ajaran: currentTA.id_tahun_ajaran
+    });
+    document.body.removeChild(overlayMsg);
+    App.hideLoading();
+    if (res.success && res.data) {
+      App.downloadBase64(res.data.base64, res.data.filename, res.data.mimeType);
+      App.toast.success('PDF gabungan berhasil diunduh (' + siswaList.length + ' siswa)');
+    } else {
+      App.toast.error(res.message || 'Gagal generate PDF gabungan');
+    }
+  }
+
+})();
+</script>

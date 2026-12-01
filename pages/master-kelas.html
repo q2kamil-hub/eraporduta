@@ -1,0 +1,334 @@
+<!-- ============================================================ -->
+<!-- pages/master-kelas.html                                       -->
+<!-- ============================================================ -->
+<div data-init="initMasterKelasPage">
+  <div class="page-header">
+    <div>
+      <h2>Data Kelas</h2>
+      <div class="subtitle">Kelola kelas aktif (format: 7A, 8B, 9C, dst)</div>
+    </div>
+    <div class="header-actions">
+      <button class="btn btn-primary" id="btn-add-kelas">+ Tambah Kelas</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-body">
+      <div class="d-flex gap-2 flex-wrap align-center mb-3">
+        <input type="text" id="kelas-search" class="form-control"
+               placeholder="Cari nama kelas..." style="max-width:240px;">
+        <label class="form-check" style="margin:0;">
+          <input type="checkbox" id="kelas-show-inactive">
+          <span class="text-sm">Tampilkan nonaktif</span>
+        </label>
+        <span class="text-sm text-muted flex-1" style="text-align:right;">
+          Total: <b id="kelas-count">0</b>
+        </span>
+      </div>
+
+      <div id="kelas-loading" class="text-center" style="padding:40px;">
+        <div class="loading loading-dark" style="width:24px;height:24px;border-width:2px;"></div>
+      </div>
+
+      <div id="kelas-table-wrap" class="table-wrapper" style="display:none;">
+        <table class="table">
+          <thead>
+            <tr>
+              <th style="width:50px;">No</th>
+              <th>Nama Kelas</th>
+              <th>Tingkat</th>
+              <th>Status</th>
+              <th style="width:180px;" class="text-center">Aksi</th>
+            </tr>
+          </thead>
+          <tbody id="kelas-tbody"></tbody>
+        </table>
+      </div>
+
+      <div id="kelas-empty" style="display:none;" class="table-empty">
+        Tidak ada data kelas.
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ==================================================================
+MASTER KELAS PAGE
+================================================================== */
+(function () {
+  'use strict';
+
+  let allClasses = [];
+  let currentFilter = { search: '', includeInactive: false };
+
+  // ----------------------------------------------------------------
+  // LOAD & RENDER
+  // ----------------------------------------------------------------
+  async function loadClasses() {
+    const elLoading = document.getElementById('kelas-loading');
+    const elTable = document.getElementById('kelas-table-wrap');
+    const elEmpty = document.getElementById('kelas-empty');
+
+    elLoading.style.display = 'block';
+    elTable.style.display = 'none';
+    elEmpty.style.display = 'none';
+
+    const res = await App.apiCall('getClasses', {
+      includeInactive: currentFilter.includeInactive
+    });
+
+    elLoading.style.display = 'none';
+
+    if (!res.success) {
+      App.toast.error('Gagal memuat kelas: ' + res.message);
+      elEmpty.style.display = 'block';
+      return;
+    }
+
+    allClasses = res.data || [];
+    renderTable();
+  }
+
+  function renderTable() {
+    const elTbody = document.getElementById('kelas-tbody');
+    const elTable = document.getElementById('kelas-table-wrap');
+    const elEmpty = document.getElementById('kelas-empty');
+    const elCount = document.getElementById('kelas-count');
+
+    let list = allClasses;
+    if (currentFilter.search) {
+      const q = currentFilter.search.toLowerCase();
+      list = list.filter(function (k) {
+        return String(k.nama_kelas || '').toLowerCase().indexOf(q) !== -1;
+      });
+    }
+
+    // Sort: tingkat ASC, lalu nama ASC
+    list = list.slice().sort(function (a, b) {
+      const ta = Number(a.tingkat) || 0;
+      const tb = Number(b.tingkat) || 0;
+      if (ta !== tb) return ta - tb;
+      return String(a.nama_kelas).localeCompare(String(b.nama_kelas));
+    });
+
+    elCount.textContent = list.length;
+
+    if (list.length === 0) {
+      elTable.style.display = 'none';
+      elEmpty.style.display = 'block';
+      return;
+    }
+
+    let html = '';
+    list.forEach(function (k, idx) {
+      const statusBadge = k.aktif === 'TRUE'
+        ? '<span class="badge badge-success">Aktif</span>'
+        : '<span class="badge badge-danger">Nonaktif</span>';
+
+      html += '<tr>' +
+        '<td class="text-center">' + (idx + 1) + '</td>' +
+        '<td><b>' + App.escapeHtml(k.nama_kelas) + '</b></td>' +
+        '<td class="text-center">Kelas ' + App.escapeHtml(String(k.tingkat)) + '</td>' +
+        '<td>' + statusBadge + '</td>' +
+        '<td class="text-center">' +
+        '<button class="btn btn-outline btn-sm" data-action="edit" data-id="' + k.id_kelas + '">Edit</button> ' +
+        (k.aktif === 'TRUE'
+          ? '<button class="btn btn-danger btn-sm" data-action="delete" data-id="' + k.id_kelas + '">Hapus</button>'
+          : '<button class="btn btn-warning btn-sm" data-action="reactivate" data-id="' + k.id_kelas + '">Aktifkan</button>') +
+        '</td>' +
+        '</tr>';
+    });
+
+    elTbody.innerHTML = html;
+    elTable.style.display = 'block';
+    elEmpty.style.display = 'none';
+
+    App.qsa('[data-action]', elTbody).forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        const action = btn.getAttribute('data-action');
+        const id = btn.getAttribute('data-id');
+        const kelas = allClasses.find(function (k) { return k.id_kelas === id; });
+        if (!kelas) return;
+
+        if (action === 'edit') openEditModal(kelas);
+        else if (action === 'delete') confirmDelete(kelas);
+        else if (action === 'reactivate') confirmReactivate(kelas);
+      });
+    });
+  }
+
+  // ----------------------------------------------------------------
+  // FORM MODAL (CREATE / EDIT)
+  // ----------------------------------------------------------------
+  function buildFormHtml(kelas) {
+    const isEdit = !!kelas;
+    kelas = kelas || {};
+
+    const tingkatOptions = [7, 8, 9].map(function (t) {
+      return '<option value="' + t + '"' + (Number(kelas.tingkat) === t ? ' selected' : '') + '>Kelas ' + t + '</option>';
+    }).join('');
+
+    return '' +
+      '<div class="form-group">' +
+        '<label class="form-label">Nama Kelas <span class="required">*</span></label>' +
+        '<input type="text" id="k-nama" class="form-control" value="' + App.escapeHtml(kelas.nama_kelas || '') + '" placeholder="Mis: 7A, 8B, 9C" required>' +
+        '<div class="form-help">Akan otomatis di-uppercase saat disimpan.</div>' +
+      '</div>' +
+      '<div class="form-group">' +
+        '<label class="form-label">Tingkat <span class="required">*</span></label>' +
+        '<select id="k-tingkat" class="form-control">' +
+          '<option value="">- Pilih Tingkat -</option>' +
+          tingkatOptions +
+        '</select>' +
+        '<div class="form-help">7 = Kelas VII, 8 = Kelas VIII, 9 = Kelas IX</div>' +
+      '</div>' +
+      (isEdit ? '<input type="hidden" id="k-id" value="' + App.escapeHtml(kelas.id_kelas) + '">' : '');
+  }
+
+  function openCreateModal() {
+    const modal = App.showModal({
+      title: 'Tambah Kelas Baru',
+      size: 'md',
+      body: buildFormHtml(null),
+      footer:
+        '<button class="btn btn-ghost" data-action="cancel">Batal</button>' +
+        '<button class="btn btn-primary" data-action="save">Simpan</button>'
+    });
+
+    modal.getFooter().querySelector('[data-action="cancel"]').addEventListener('click', modal.close);
+    modal.getFooter().querySelector('[data-action="save"]').addEventListener('click', function () {
+      submitForm(modal, null);
+    });
+
+    modal.getBody().querySelector('#k-nama').focus();
+  }
+
+  function openEditModal(kelas) {
+    const modal = App.showModal({
+      title: 'Edit Kelas: ' + kelas.nama_kelas,
+      size: 'md',
+      body: buildFormHtml(kelas),
+      footer:
+        '<button class="btn btn-ghost" data-action="cancel">Batal</button>' +
+        '<button class="btn btn-primary" data-action="save">Simpan Perubahan</button>'
+    });
+
+    modal.getFooter().querySelector('[data-action="cancel"]').addEventListener('click', modal.close);
+    modal.getFooter().querySelector('[data-action="save"]').addEventListener('click', function () {
+      submitForm(modal, kelas);
+    });
+  }
+
+  async function submitForm(modal, existingKelas) {
+    const b = modal.getBody();
+    const nama = b.querySelector('#k-nama').value.trim();
+    const tingkat = b.querySelector('#k-tingkat').value;
+
+    if (!nama) {
+      App.toast.error('Nama kelas wajib diisi');
+      b.querySelector('#k-nama').focus();
+      return;
+    }
+    if (!tingkat) {
+      App.toast.error('Tingkat wajib dipilih');
+      b.querySelector('#k-tingkat').focus();
+      return;
+    }
+
+    const payload = {
+      nama_kelas: nama.toUpperCase(),
+      tingkat: Number(tingkat)
+    };
+
+    const saveBtn = modal.getFooter().querySelector('[data-action="save"]');
+    const originalText = saveBtn.textContent;
+    saveBtn.disabled = true;
+    saveBtn.innerHTML = '<span class="loading"></span> Menyimpan...';
+
+    let res;
+    if (existingKelas) {
+      payload.id_kelas = existingKelas.id_kelas;
+      res = await App.apiCall('updateClass', payload);
+    } else {
+      res = await App.apiCall('createClass', payload);
+    }
+
+    saveBtn.disabled = false;
+    saveBtn.textContent = originalText;
+
+    if (res.success) {
+      App.toast.success(existingKelas ? 'Kelas diperbarui' : 'Kelas ditambahkan');
+      modal.close();
+      loadClasses();
+    } else {
+      App.toast.error(res.message);
+    }
+  }
+
+  // ----------------------------------------------------------------
+  // DELETE & REACTIVATE
+  // ----------------------------------------------------------------
+  async function confirmDelete(kelas) {
+    const ok = await App.confirmDialog({
+      title: 'Hapus Kelas',
+      message: 'Yakin menonaktifkan kelas "' + kelas.nama_kelas + '"? Siswa dan mapping yang terkait tidak akan terhapus.',
+      confirmText: 'Ya, Nonaktifkan',
+      type: 'danger'
+    });
+    if (!ok) return;
+
+    const res = await App.apiCall('deleteClass', { id_kelas: kelas.id_kelas });
+    if (res.success) {
+      App.toast.success('Kelas dinonaktifkan');
+      loadClasses();
+    } else {
+      App.toast.error(res.message);
+    }
+  }
+
+  async function confirmReactivate(kelas) {
+    const ok = await App.confirmDialog({
+      title: 'Aktifkan Kembali',
+      message: 'Aktifkan kembali kelas "' + kelas.nama_kelas + '"?',
+      confirmText: 'Ya, Aktifkan',
+      type: 'info'
+    });
+    if (!ok) return;
+
+    const res = await App.apiCall('updateClass', {
+      id_kelas: kelas.id_kelas,
+      aktif: 'TRUE'
+    });
+    if (res.success) {
+      App.toast.success('Kelas diaktifkan kembali');
+      loadClasses();
+    } else {
+      App.toast.error(res.message);
+    }
+  }
+
+  // ----------------------------------------------------------------
+  // INIT
+  // ----------------------------------------------------------------
+  window.initMasterKelasPage = async function () {
+    const searchInput = document.getElementById('kelas-search');
+    const inactiveCheckbox = document.getElementById('kelas-show-inactive');
+    const addBtn = document.getElementById('btn-add-kelas');
+
+    searchInput.addEventListener('input', App.debounce(function () {
+      currentFilter.search = searchInput.value;
+      renderTable();
+    }, 250));
+
+    inactiveCheckbox.addEventListener('change', function () {
+      currentFilter.includeInactive = inactiveCheckbox.checked;
+      loadClasses();
+    });
+
+    addBtn.addEventListener('click', openCreateModal);
+
+    await loadClasses();
+  };
+})();
+</script>

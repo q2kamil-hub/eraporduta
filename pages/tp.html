@@ -1,0 +1,624 @@
+<!-- ============================================================ -->
+<!-- pages/tp.html (MERGED: Role-Aware + AI Summarize + Validation) -->
+<!-- ============================================================ -->
+<div data-init="initTPPage">
+  <div class="page-header">
+    <div>
+      <h2>Tujuan Pembelajaran (TP)</h2>
+      <div class="subtitle">Kelola capaian pembelajaran per mata pelajaran, fase, dan tingkat kelas</div>
+    </div>
+    <div class="header-actions">
+      <button class="btn btn-primary" id="btn-add-tp">+ Tambah TP</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-body">
+      <div class="d-flex gap-2 flex-wrap align-center mb-3">
+        <select id="tp-filter-mapel" class="form-control" style="max-width:240px;">
+          <option value="">Semua Mata Pelajaran</option>
+        </select>
+        <select id="tp-filter-tingkat" class="form-control" style="max-width:140px;">
+          <option value="">Semua Tingkat</option>
+        </select>
+        <label class="form-check" style="margin:0;">
+          <input type="checkbox" id="tp-show-inactive">
+          <span class="text-sm">Tampilkan nonaktif</span>
+        </label>
+        <span class="text-sm text-muted flex-1" style="text-align:right;">
+          Total: <b id="tp-count">0</b>
+        </span>
+      </div>
+
+      <div id="tp-loading" class="text-center" style="padding:40px;">
+        <div class="loading loading-dark" style="width:24px;height:24px;border-width:2px;"></div>
+      </div>
+
+      <div id="tp-table-wrap" class="table-wrapper" style="display:none;">
+        <table class="table">
+          <thead>
+            <tr>
+              <th style="width:50px;">No</th>
+              <th style="width:100px;">Kode TP</th>
+              <th>Deskripsi Tujuan Pembelajaran</th>
+              <th style="width:150px;">Mapel</th>
+              <th style="width:80px;">Fase</th>
+              <th style="width:80px;">Tingkat</th>
+              <th style="width:100px;">Status</th>
+              <th style="width:150px;" class="text-center">Aksi</th>
+            </tr>
+          </thead>
+          <tbody id="tp-tbody"></tbody>
+        </table>
+      </div>
+
+      <div id="tp-empty" style="display:none;" class="table-empty">
+        Tidak ada data Tujuan Pembelajaran.
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ==================================================================
+TUJUAN PEMBELAJARAN (TP) PAGE 
+(MERGED: Role-Aware + AI Summarize + 100 Char Validation)
+================================================================== */
+(function () {
+  'use strict';
+
+  let allTPs = [];
+  let allSubjects = [];
+  let currentFilter = { id_mapel: '', tingkat: '', includeInactive: false };
+  
+  // State untuk debounce modal peringatan (10 detik = 10000 ms)
+  let lastWarningTime = 0;
+  const WARNING_COOLDOWN = 10000;
+
+  // ----------------------------------------------------------------
+  // UTILS: Formatting & Validation
+  // ----------------------------------------------------------------
+  function formatTPDescription(text) {
+    if (!text) return '';
+    let formatted = String(text).trim();
+    // 1. Huruf pertama kecil
+    formatted = formatted.charAt(0).toLowerCase() + formatted.slice(1);
+    // 2. Hapus titik di akhir jika ada
+    if (formatted.endsWith('.')) {
+      formatted = formatted.slice(0, -1);
+    }
+    return formatted;
+  }
+
+  function checkDescriptionLength(textarea, saveBtn, counterEl) {
+    const len = textarea.value.length;
+    counterEl.textContent = len + '/100';
+    
+    if (len > 100) {
+      counterEl.style.color = 'var(--color-danger)';
+      saveBtn.disabled = true;
+      
+      const now = Date.now();
+      if (now - lastWarningTime > WARNING_COOLDOWN) {
+        lastWarningTime = now;
+        
+        // ✅ PERBAIKAN: Simpan referensi modal yang dikembalikan App.showModal()
+        const warningModal = App.showModal({
+          title: '⚠️ Peringatan Panjang Deskripsi',
+          size: 'sm',
+          body: '<p>Deskripsi Tujuan Pembelajaran maksimal <b>100 karakter</b>.</p>' +
+                '<p>Panjang saat ini: <b style="color:var(--color-danger)">' + len + ' karakter</b>.</p>' +
+                '<p class="mt-2">💡 <b>Saran:</b> Gunakan tombol "🤖 Ringkas Deskripsi (AI)" atau persingkat kalimat secara manual agar tombol Simpan dapat digunakan.</p>',
+          footer: '<button class="btn btn-primary" data-action="close-warning">Mengerti</button>',
+          closeOnBackdrop: false // Cegah user menutup dengan klik backdrop (opsional, agar fokus ke tombol)
+        });
+        
+        // ✅ PERBAIKAN: Bind langsung ke modal yang baru dibuat, bukan query DOM
+        warningModal.getFooter().querySelector('[data-action="close-warning"]')
+          .addEventListener('click', function () {
+            warningModal.close();
+          });
+      }
+    } else {
+      counterEl.style.color = 'var(--color-text-muted)';
+      saveBtn.disabled = false;
+    }
+  }
+
+  // ----------------------------------------------------------------
+  // LOAD REFERENCES (ROLE-AWARE)
+  // ----------------------------------------------------------------
+  async function loadSubjects() {
+    const roles = App.session.getRoles();
+    const isAdmin = roles.indexOf('admin') !== -1;
+    const sel = document.getElementById('tp-filter-mapel');
+    sel.innerHTML = '<option value="">Memuat...</option>';
+
+    if (isAdmin) {
+      const res = await App.apiCall('getSubjects', { includeInactive: false });
+      if (res.success) allSubjects = res.data || [];
+    } else {
+      const res = await App.apiCall('getMyTeachings', {});
+      if (res.success) {
+        const teachings = res.data || [];
+        const mapelMap = {};
+        teachings.forEach(function (t) {
+          if (!mapelMap[t.id_mapel]) {
+            mapelMap[t.id_mapel] = {
+              id_mapel: t.id_mapel,
+              nama_mapel: t.nama_mapel,
+              singkatan: t.singkatan_mapel
+            };
+          }
+        });
+        allSubjects = Object.keys(mapelMap).map(function (k) { return mapelMap[k]; });
+      }
+    }
+
+    sel.innerHTML = '<option value="">Semua Mata Pelajaran</option>';
+    allSubjects.forEach(function (m) {
+      const opt = document.createElement('option');
+      opt.value = m.id_mapel;
+      opt.textContent = m.nama_mapel + ' (' + m.singkatan + ')';
+      sel.appendChild(opt);
+    });
+
+    if (!isAdmin && allSubjects.length === 1) {
+      sel.value = allSubjects[0].id_mapel;
+      currentFilter.id_mapel = allSubjects[0].id_mapel;
+    }
+
+    if (!isAdmin && allSubjects.length === 0) {
+      sel.innerHTML = '<option value="">(Anda belum ditugaskan mengajar)</option>';
+      sel.disabled = true;
+      const addBtn = document.getElementById('btn-add-tp');
+      if (addBtn) addBtn.style.display = 'none';
+    }
+  }
+
+  async function getAvailableTingkat(idMapel) {
+    const roles = App.session.getRoles();
+    const isAdmin = roles.indexOf('admin') !== -1;
+    if (isAdmin) return [7, 8, 9];
+
+    const res = await App.apiCall('getMyTeachings', {});
+    if (!res.success) return [7, 8, 9];
+    const teachings = res.data || [];
+    const tingkatSet = {};
+    teachings.forEach(function (t) {
+      if (!idMapel || t.id_mapel === idMapel) {
+        const tk = Number(t.tingkat);
+        if (tk) tingkatSet[tk] = true;
+      }
+    });
+    const result = Object.keys(tingkatSet).map(Number).sort();
+    return result.length > 0 ? result : [7, 8, 9];
+  }
+
+  async function refreshTingkatDropdown(idMapel) {
+    const sel = document.getElementById('tp-filter-tingkat');
+    const currentValue = sel.value;
+    const available = await getAvailableTingkat(idMapel);
+    sel.innerHTML = '<option value="">Semua Tingkat</option>';
+    available.forEach(function (t) {
+      const opt = document.createElement('option');
+      opt.value = t;
+      opt.textContent = 'Kelas ' + t;
+      sel.appendChild(opt);
+    });
+    if (available.indexOf(Number(currentValue)) !== -1) {
+      sel.value = currentValue;
+    } else {
+      sel.value = '';
+      currentFilter.tingkat = '';
+    }
+  }
+
+  // ----------------------------------------------------------------
+  // LOAD DATA
+  // ----------------------------------------------------------------
+  async function loadTPs() {
+    const elLoading = document.getElementById('tp-loading');
+    const elTable = document.getElementById('tp-table-wrap');
+    const elEmpty = document.getElementById('tp-empty');
+
+    elLoading.style.display = 'block';
+    elTable.style.display = 'none';
+    elEmpty.style.display = 'none';
+
+    const payload = { includeInactive: currentFilter.includeInactive };
+    if (currentFilter.id_mapel) payload.id_mapel = currentFilter.id_mapel;
+    if (currentFilter.tingkat) payload.tingkat = currentFilter.tingkat;
+
+    const res = await App.apiCall('getTP', payload);
+    elLoading.style.display = 'none';
+
+    if (!res.success) {
+      App.toast.error('Gagal memuat TP: ' + res.message);
+      elEmpty.style.display = 'block';
+      return;
+    }
+
+    allTPs = res.data || [];
+    renderTable();
+  }
+
+  function renderTable() {
+    const elTbody = document.getElementById('tp-tbody');
+    const elTable = document.getElementById('tp-table-wrap');
+    const elEmpty = document.getElementById('tp-empty');
+    const elCount = document.getElementById('tp-count');
+
+    elCount.textContent = allTPs.length;
+
+    if (allTPs.length === 0) {
+      elTable.style.display = 'none';
+      elEmpty.style.display = 'block';
+      return;
+    }
+
+    elTbody.innerHTML = allTPs.map(function (tp, idx) {
+      return buildTPRowHtml(tp, idx);
+    }).join('');
+    elTable.style.display = 'block';
+    elEmpty.style.display = 'none';
+
+    Array.prototype.forEach.call(elTbody.rows, bindTPRowEvents);
+  }
+
+  function buildTPRowHtml(tp, idx) {
+    const statusBadge = tp.aktif
+      ? '<span class="badge badge-success">Aktif</span>'
+      : '<span class="badge badge-danger">Nonaktif</span>';
+
+    return '<tr>' +
+      '<td class="text-center">' + (idx + 1) + '</td>' +
+      '<td><code>' + App.escapeHtml(tp.kode_tp) + '</code></td>' +
+      '<td>' + App.escapeHtml(tp.deskripsi_tp) + '</td>' +
+      '<td>' + App.escapeHtml(tp.nama_mapel || '-') + ' <span class="text-xs text-muted">(' + App.escapeHtml(tp.singkatan_mapel || '') + ')</span></td>' +
+      '<td class="text-center">' + App.escapeHtml(tp.fase || '-') + '</td>' +
+      '<td class="text-center">' + App.escapeHtml(tp.tingkat || '-') + '</td>' +
+      '<td>' + statusBadge + '</td>' +
+      '<td class="text-center">' +
+      '<button class="btn btn-outline btn-sm" data-action="edit" data-id="' + tp.id_tp + '">Edit</button> ' +
+      (tp.aktif
+        ? '<button class="btn btn-danger btn-sm" data-action="delete" data-id="' + tp.id_tp + '">Hapus</button>'
+        : '<button class="btn btn-warning btn-sm" data-action="reactivate" data-id="' + tp.id_tp + '">Aktifkan</button>') +
+      '</td>' +
+      '</tr>';
+  }
+
+  function bindTPRowEvents(row) {
+    App.qsa('[data-action]', row).forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        const action = btn.getAttribute('data-action');
+        const id = btn.getAttribute('data-id');
+        const tp = allTPs.find(function (t) { return t.id_tp === id; });
+        if (!tp) return;
+
+        if (action === 'edit') openEditModal(tp);
+        else if (action === 'delete') confirmDelete(tp);
+        else if (action === 'reactivate') confirmReactivate(tp);
+      });
+    });
+  }
+
+  function compareTPs(a, b) {
+    if (a.fase !== b.fase) return String(a.fase).localeCompare(String(b.fase));
+    if (Number(a.tingkat) !== Number(b.tingkat)) return Number(a.tingkat) - Number(b.tingkat);
+    return String(a.kode_tp).localeCompare(String(b.kode_tp));
+  }
+
+  function appendCreatedTP(tp) {
+    if ((currentFilter.id_mapel && currentFilter.id_mapel !== tp.id_mapel) ||
+        (currentFilter.tingkat && String(currentFilter.tingkat) !== String(tp.tingkat))) {
+      return;
+    }
+
+    const subject = allSubjects.find(function (item) { return item.id_mapel === tp.id_mapel; });
+    const tableTP = {
+      id_tp: tp.id_tp,
+      id_mapel: tp.id_mapel,
+      nama_mapel: subject ? subject.nama_mapel : '',
+      singkatan_mapel: subject ? subject.singkatan : '',
+      fase: tp.fase,
+      tingkat: tp.tingkat,
+      kode_tp: tp.kode_tp,
+      deskripsi_tp: tp.deskripsi_tp,
+      aktif: String(tp.aktif).toUpperCase() === 'TRUE'
+    };
+
+    allTPs.push(tableTP);
+    allTPs.sort(compareTPs);
+    const index = allTPs.indexOf(tableTP);
+    const tbody = document.getElementById('tp-tbody');
+    const referenceRow = tbody.rows[index];
+
+    if (referenceRow) {
+      referenceRow.insertAdjacentHTML('beforebegin', buildTPRowHtml(tableTP, index));
+    } else {
+      tbody.insertAdjacentHTML('beforeend', buildTPRowHtml(tableTP, index));
+    }
+
+    bindTPRowEvents(tbody.rows[index]);
+    for (let rowIndex = index + 1; rowIndex < tbody.rows.length; rowIndex++) {
+      tbody.rows[rowIndex].cells[0].textContent = rowIndex + 1;
+    }
+
+    document.getElementById('tp-count').textContent = allTPs.length;
+    document.getElementById('tp-table-wrap').style.display = 'block';
+    document.getElementById('tp-empty').style.display = 'none';
+  }
+
+  // ----------------------------------------------------------------
+  // ACTIONS
+  // ----------------------------------------------------------------
+  async function confirmDelete(tp) {
+    const ok = await App.confirmDialog({
+      title: 'Hapus Tujuan Pembelajaran',
+      message: 'Yakin menonaktifkan TP "' + tp.kode_tp + '"? Capaian nilai yang sudah terkait ke TP ini tidak akan terhapus.',
+      confirmText: 'Ya, Nonaktifkan',
+      type: 'danger'
+    });
+    if (!ok) return;
+
+    const res = await App.apiCall('deleteTP', { id_tp: tp.id_tp });
+    if (res.success) {
+      App.toast.success('TP dinonaktifkan');
+      loadTPs();
+    } else {
+      App.toast.error(res.message);
+    }
+  }
+
+  async function confirmReactivate(tp) {
+    const ok = await App.confirmDialog({
+      title: 'Aktifkan Kembali',
+      message: 'Aktifkan kembali TP "' + tp.kode_tp + '"?',
+      confirmText: 'Ya, Aktifkan',
+      type: 'info'
+    });
+    if (!ok) return;
+
+    const res = await App.apiCall('updateTP', { id_tp: tp.id_tp, aktif: 'TRUE' });
+    if (res.success) {
+      App.toast.success('TP diaktifkan kembali');
+      loadTPs();
+    } else {
+      App.toast.error(res.message);
+    }
+  }
+
+  // ----------------------------------------------------------------
+  // MODAL: FORM TP
+  // ----------------------------------------------------------------
+  function buildFormHtml(tp) {
+    const isEdit = !!tp;
+    tp = tp || {};
+    const roles = App.session.getRoles();
+    const isAdmin = roles.indexOf('admin') !== -1;
+
+    let mapelOptions = '';
+    if (isAdmin) {
+      mapelOptions = allSubjects.map(function (m) {
+        const isSelected = tp.id_mapel === m.id_mapel;
+        return '<option value="' + m.id_mapel + '"' + (isSelected ? ' selected' : '') + '>' +
+          App.escapeHtml(m.nama_mapel) + ' (' + App.escapeHtml(m.singkatan) + ')</option>';
+      }).join('');
+    } else {
+      mapelOptions = allSubjects.map(function (m) {
+        const isSelected = tp.id_mapel === m.id_mapel;
+        return '<option value="' + m.id_mapel + '"' + (isSelected ? ' selected' : '') + '>' +
+          App.escapeHtml(m.nama_mapel) + ' (' + App.escapeHtml(m.singkatan) + ')</option>';
+      }).join('');
+    }
+
+    const tingkatOptions = [7, 8, 9].map(function (t) {
+      const isSelected = Number(tp.tingkat) === t;
+      return '<option value="' + t + '"' + (isSelected ? ' selected' : '') + '>Kelas ' + t + '</option>';
+    }).join('');
+
+    const currentLen = (tp.deskripsi_tp || '').length;
+    const lenColor = currentLen > 100 ? 'var(--color-danger)' : 'var(--color-text-muted)';
+
+    return '' +
+      (isAdmin ? '' : '<div class="form-help mb-2" style="padding:8px; background:#e3f2fd; border-radius:4px;">' +
+        '💡 Anda hanya dapat membuat/mengedit TP untuk mata pelajaran yang Anda ampu di semester aktif.' +
+        '</div>') +
+      '<div class="form-group">' +
+        '<label class="form-label">Mata Pelajaran <span class="required">*</span></label>' +
+        '<select id="t-mapel" class="form-control">' +
+        (allSubjects.length === 1 ? '' : '<option value="">- Pilih Mapel -</option>') +
+        mapelOptions +
+        '</select>' +
+      '</div>' +
+      '<div class="form-row">' +
+        '<div class="form-group">' +
+          '<label class="form-label">Fase <span class="required">*</span></label>' +
+          '<input type="text" id="t-fase" class="form-control" value="' + App.escapeHtml(tp.fase || 'D') + '" placeholder="Mis: D" required>' +
+          '<div class="form-help">Kurikulum Merdeka SMP = Fase D</div>' +
+        '</div>' +
+        '<div class="form-group">' +
+          '<label class="form-label">Tingkat Kelas <span class="required">*</span></label>' +
+          '<select id="t-tingkat" class="form-control">' +
+            '<option value="">- Pilih Tingkat -</option>' +
+            tingkatOptions +
+          '</select>' +
+        '</div>' +
+      '</div>' +
+      '<div class="form-group">' +
+        '<label class="form-label">Kode TP <span class="required">*</span></label>' +
+        '<input type="text" id="t-kode" class="form-control" value="' + App.escapeHtml(tp.kode_tp || '') + '" placeholder="Mis: TP-01" required>' +
+      '</div>' +
+      '<div class="form-group">' +
+        '<label class="form-label">Deskripsi Tujuan Pembelajaran <span class="required">*</span></label>' +
+        '<textarea id="t-deskripsi" class="form-control" rows="3" placeholder="Mis: memahami konsep bilangan bulat..." required>' + App.escapeHtml(tp.deskripsi_tp || '') + '</textarea>' +
+        '<div class="form-help">Maksimal 100 karakter. Huruf awal otomatis kecil, tanpa titik di akhir.</div>' +
+        '<div class="d-flex gap-2 align-center mb-1">' +
+          '<button type="button" class="btn btn-sm btn-accent" id="btn-summarize-tp">🤖 Ringkas Deskripsi (AI)</button>' +
+          '<span class="text-sm" id="tp-desc-counter" style="color:' + lenColor + '">' + currentLen + '/100</span>' +
+        '</div>' +
+        '<div class="form-help" style="margin-top:6px; padding:6px 8px; background:#f0f7ff; border-left:3px solid var(--color-primary); border-radius:3px;">' +
+        '🤖 <b>Tombol "Ringkas Deskripsi (AI)":</b> Otomatis meringkas teks yang lebih dari 100 karakter menjadi ≤ 100 karakter dengan mempertahankan makna inti. Huruf awal otomatis kecil & tanpa titik di akhir. <i>(Membutuhkan koneksi internet & kuota API NVIDIA.)</i>' +
+        '</div>' +
+      '</div>' +
+      (isEdit ? '<input type="hidden" id="t-id" value="' + App.escapeHtml(tp.id_tp) + '">' : '');
+  }
+
+  function setupFormEvents(modal, existingTP) {
+    const textarea = modal.getBody().querySelector('#t-deskripsi');
+    const saveBtn = modal.getFooter().querySelector('[data-action="save"]');
+    const counterEl = modal.getBody().querySelector('#tp-desc-counter');
+    const summarizeBtn = modal.getBody().querySelector('#btn-summarize-tp');
+
+    // 1. Real-time length check
+    textarea.addEventListener('input', function() {
+      checkDescriptionLength(textarea, saveBtn, counterEl);
+    });
+    checkDescriptionLength(textarea, saveBtn, counterEl); // Trigger once on load
+
+    // 2. AI Summarize Button
+    summarizeBtn.addEventListener('click', async function() {
+      const currentText = textarea.value.trim();
+      if (!currentText) {
+        App.toast.warning('Isi deskripsi terlebih dahulu sebelum diringkas.');
+        return;
+      }
+      if (currentText.length <= 100) {
+        App.toast.info('Deskripsi sudah sesuai batas maksimal (≤ 100 karakter).');
+        return;
+      }
+
+      summarizeBtn.disabled = true;
+      summarizeBtn.innerHTML = '<span class="loading loading-dark"></span> Memproses...';
+      
+      const res = await App.apiCall('summarizeTP', { text: currentText });
+      
+      summarizeBtn.disabled = false;
+      summarizeBtn.innerHTML = '🤖 Ringkas Deskripsi (AI)';
+      
+      if (res.success) {
+        textarea.value = res.data.text;
+        checkDescriptionLength(textarea, saveBtn, counterEl); // Update UI
+        App.toast.success('Deskripsi berhasil diringkas oleh AI!');
+      } else {
+        App.toast.error(res.message);
+      }
+    });
+
+    // 3. Save Button
+    modal.getFooter().querySelector('[data-action="cancel"]').addEventListener('click', modal.close);
+    modal.getFooter().querySelector('[data-action="save"]').addEventListener('click', async function () {
+      // VALIDASI FINAL SEBELUM KIRIM
+      if (textarea.value.length > 100) {
+        App.toast.error('Deskripsi masih melebihi 100 karakter. Harap ringkas terlebih dahulu.');
+        return;
+      }
+
+      const b = modal.getBody();
+      const idMapel = b.querySelector('#t-mapel').value;
+      const fase = b.querySelector('#t-fase').value.trim();
+      const tingkat = b.querySelector('#t-tingkat').value;
+      const kode = b.querySelector('#t-kode').value.trim();
+      
+      // TERAPKAN RULE: Format otomatis sebelum dikirim ke backend
+      const rawDeskripsi = b.querySelector('#t-deskripsi').value.trim();
+      const deskripsiFormatted = formatTPDescription(rawDeskripsi);
+
+      if (!idMapel || !fase || !tingkat || !kode || !deskripsiFormatted) {
+        App.toast.error('Semua field wajib diisi');
+        return;
+      }
+
+      const payload = {
+        id_mapel: idMapel,
+        fase: fase.toUpperCase(),
+        tingkat: Number(tingkat),
+        kode_tp: kode.toUpperCase(),
+        deskripsi_tp: deskripsiFormatted // Kirim yang sudah diformat
+      };
+
+      const saveBtnLocal = modal.getFooter().querySelector('[data-action="save"]');
+      const originalText = saveBtnLocal.textContent;
+      saveBtnLocal.disabled = true;
+      saveBtnLocal.innerHTML = '<span class="loading"></span> Menyimpan...';
+      
+      let res;
+      if (existingTP) {
+        payload.id_tp = existingTP.id_tp;
+        res = await App.apiCall('updateTP', payload);
+      } else {
+        res = await App.apiCall('createTP', payload);
+      }
+      
+      saveBtnLocal.disabled = false;
+      saveBtnLocal.textContent = originalText;
+      
+      if (res.success) {
+        App.toast.success(existingTP ? 'TP diperbarui' : 'TP ditambahkan');
+        modal.close();
+        if (existingTP) {
+          loadTPs();
+        } else if (res.data && res.data.id_tp) {
+          appendCreatedTP(res.data);
+        } else {
+          App.toast.error('TP berhasil disimpan, tetapi data baris tidak diterima. Memuat ulang tabel.');
+          loadTPs();
+        }
+      } else {
+        App.toast.error(res.message);
+      }
+    });
+  }
+
+  function openCreateModal() {
+    const modal = App.showModal({
+      title: 'Tambah Tujuan Pembelajaran Baru',
+      size: 'lg',
+      body: buildFormHtml(null),
+      footer: '<button class="btn btn-ghost" data-action="cancel">Batal</button>' +
+              '<button class="btn btn-primary" data-action="save">Simpan</button>'
+    });
+    setupFormEvents(modal, null);
+  }
+
+  function openEditModal(tp) {
+    const modal = App.showModal({
+      title: 'Edit TP: ' + tp.kode_tp,
+      size: 'lg',
+      body: buildFormHtml(tp),
+      footer: '<button class="btn btn-ghost" data-action="cancel">Batal</button>' +
+              '<button class="btn btn-primary" data-action="save">Simpan Perubahan</button>'
+    });
+    setupFormEvents(modal, tp);
+  }
+
+  // ----------------------------------------------------------------
+  // INIT
+  // ----------------------------------------------------------------
+  window.initTPPage = async function () {
+    await loadSubjects();
+
+    document.getElementById('tp-filter-mapel').addEventListener('change', async function (e) {
+      currentFilter.id_mapel = e.target.value;
+      await refreshTingkatDropdown(currentFilter.id_mapel);
+      loadTPs();
+    });
+
+    document.getElementById('tp-filter-tingkat').addEventListener('change', function (e) {
+      currentFilter.tingkat = e.target.value;
+      loadTPs();
+    });
+
+    document.getElementById('tp-show-inactive').addEventListener('change', function (e) {
+      currentFilter.includeInactive = e.target.checked;
+      loadTPs();
+    });
+
+    document.getElementById('btn-add-tp').addEventListener('click', openCreateModal);
+
+    await refreshTingkatDropdown(currentFilter.id_mapel);
+    await loadTPs();
+  };
+})();
+</script>

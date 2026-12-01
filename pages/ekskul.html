@@ -1,0 +1,792 @@
+<!-- ============================================================ -->
+<!-- pages/ekskul.html (LENGKAP — dengan master inactive toggle)   -->
+<!-- ============================================================ -->
+<div data-init="initEkskulPage">
+  <div class="page-header">
+    <div>
+      <h2>Ekstrakurikuler</h2>
+      <div class="subtitle">Kelola master ekskul, mapping pembina, dan input nilai peserta</div>
+    </div>
+    <div class="header-actions">
+      <button class="btn btn-primary" id="btn-add-ekskul">+ Tambah Ekskul</button>
+    </div>
+  </div>
+
+  <!-- MASTER EKSKUL (ADMIN ONLY) -->
+  <div class="card" id="card-master" style="display:none;">
+    <div class="card-header">
+      <h3>Master Ekskul</h3>
+    </div>
+    <div class="card-body">
+      <div class="d-flex gap-2 align-center mb-2">
+        <label class="form-check" style="margin:0;">
+          <input type="checkbox" id="master-show-inactive">
+          <span class="text-sm">Tampilkan nonaktif</span>
+        </label>
+        <span class="text-sm text-muted flex-1" style="text-align:right;">
+          Total: <b id="master-count">0</b>
+        </span>
+      </div>
+      <div id="master-loading" class="text-center" style="padding:20px;">
+        <div class="loading loading-dark" style="width:20px;height:20px;border-width:2px;"></div>
+      </div>
+      <div id="master-table-wrap" class="table-wrapper" style="display:none;">
+        <table class="table table-compact">
+          <thead>
+            <tr>
+              <th style="width:40px;">No</th>
+              <th>Nama Ekskul</th>
+              <th style="width:100px;">Status</th>
+              <th style="width:180px;" class="text-center">Aksi</th>
+            </tr>
+          </thead>
+          <tbody id="master-tbody"></tbody>
+        </table>
+      </div>
+      <div id="master-empty" style="display:none;" class="table-empty">Belum ada ekskul.</div>
+    </div>
+  </div>
+
+  <!-- INPUT NILAI EKSKUL -->
+  <div class="card">
+    <div class="card-body">
+      <div class="form-row-3">
+        <div class="form-group" id="wrap-filter-ta" style="display:none;">
+          <label class="form-label">Tahun Ajaran</label>
+          <select id="ek-filter-ta" class="form-control">
+            <option value="">Memuat...</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Ekskul <span class="required">*</span></label>
+          <select id="ek-filter-ekskul" class="form-control">
+            <option value="">Memuat...</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Kelas <span class="required">*</span></label>
+          <select id="ek-filter-kelas" class="form-control">
+            <option value="">Memuat...</option>
+          </select>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- INFO EKSKUL -->
+  <div class="card" id="card-info" style="display:none;">
+    <div class="card-body">
+      <div class="d-flex gap-4 flex-wrap">
+        <div>
+          <div class="text-sm text-muted">Ekskul</div>
+          <div class="text-lg text-bold" id="info-ekskul">-</div>
+        </div>
+        <div>
+          <div class="text-sm text-muted">Kelas</div>
+          <div class="text-lg text-bold" id="info-kelas">-</div>
+        </div>
+        <div>
+          <div class="text-sm text-muted">Tahun Ajaran</div>
+          <div class="text-lg text-bold" id="info-ta">-</div>
+        </div>
+        <div>
+          <div class="text-sm text-muted">Jumlah Peserta</div>
+          <div class="text-lg text-bold" id="info-jml">-</div>
+        </div>
+        <div>
+          <div class="text-sm text-muted">Sudah Dinilai</div>
+          <div class="text-lg text-bold" id="info-dinilai">-</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- TABEL NILAI EKSKUL -->
+  <div class="card" id="card-table" style="display:none;">
+    <div class="card-header">
+      <h3>Nilai Peserta Ekskul</h3>
+      <div class="card-actions">
+        <button class="btn btn-primary btn-sm" id="btn-save-nilai">
+          <span class="loading d-none" id="load-save-nilai"></span>
+          💾 Simpan Nilai
+        </button>
+        <button class="btn btn-ghost btn-sm" id="btn-preview">
+          👁 Preview
+        </button>
+      </div>
+    </div>
+    <div class="card-body">
+      <div class="form-help mb-3" style="padding:8px; background:#e3f2fd; border-radius:4px;">
+        💡 Nilai: <b>A</b> (Sangat Baik), <b>B</b> (Baik), <b>C</b> (Cukup), <b>D</b> (Kurang). Deskripsi opsional.
+      </div>
+      <div id="ek-loading" class="text-center" style="padding:40px;">
+        <div class="loading loading-dark" style="width:24px;height:24px;border-width:2px;"></div>
+      </div>
+      <div id="ek-table-wrap" class="table-wrapper" style="display:none;">
+        <table class="table">
+          <thead>
+            <tr>
+              <th style="width:40px;">No</th>
+              <th>Nama Siswa</th>
+              <th style="width:110px;" class="text-center">Nilai</th>
+              <th>Deskripsi</th>
+            </tr>
+          </thead>
+          <tbody id="ek-tbody"></tbody>
+        </table>
+      </div>
+      <div id="ek-empty" style="display:none;" class="table-empty">
+        Tidak ada siswa aktif di kelas ini.
+      </div>
+    </div>
+  </div>
+
+  <!-- EMPTY STATE -->
+  <div class="card" id="card-empty-state" style="display:none;">
+    <div class="card-body text-center" style="padding:40px;">
+      <p class="text-muted mb-2">Belum ada ekskul yang dapat Anda kelola.</p>
+      <p class="text-sm text-muted">Pembina ekskul hanya dapat mengelola ekskul yang diampunya.</p>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ==================================================================
+EKSKUL PAGE (LENGKAP)
+- Admin: CRUD master ekskul + input nilai semua ekskul
+- Pembina: input nilai ekskul yang diampu saja
+- Master ekskul: checkbox "Tampilkan nonaktif" untuk reaktivasi
+================================================================== */
+(function () {
+  'use strict';
+
+  const VALID_NILAI = ['A', 'B', 'C', 'D'];
+  const NILAI_LABEL = { A: 'Sangat Baik', B: 'Baik', C: 'Cukup', D: 'Kurang' };
+
+  let allEkskul = [];
+  let allClasses = [];
+  let allTA = [];
+  let myCoaching = [];
+  let currentEkskul = null;
+  let currentKelas = null;
+  let currentTA = null;
+  let nilaiData = null;
+  let isAdmin = false;
+  let isPembina = false;
+  let masterIncludeInactive = false;
+
+  // Local state untuk track perubahan
+  let localNilai = {};
+  let dirtyNilai = {};
+
+  // ----------------------------------------------------------------
+  // INIT
+  // ----------------------------------------------------------------
+  window.initEkskulPage = async function () {
+    isAdmin = App.session.hasRole('admin');
+    isPembina = App.session.hasRole('pembina_ekskul');
+    bindEvents();
+    await loadReferences();
+    await initDefaultSelection();
+  };
+
+  function bindEvents() {
+    document.getElementById('ek-filter-ta').addEventListener('change', onTaChange);
+    document.getElementById('ek-filter-ekskul').addEventListener('change', onEkskulChange);
+    document.getElementById('ek-filter-kelas').addEventListener('change', onKelasChange);
+    document.getElementById('btn-save-nilai').addEventListener('click', saveAll);
+    document.getElementById('btn-preview').addEventListener('click', openPreviewModal);
+    document.getElementById('btn-add-ekskul').addEventListener('click', openCreateModal);
+
+    // Bind checkbox master (admin only)
+    const masterInactiveCb = document.getElementById('master-show-inactive');
+    if (masterInactiveCb) {
+      masterInactiveCb.addEventListener('change', function () {
+        masterIncludeInactive = masterInactiveCb.checked;
+        reloadMasterEkskul();
+      });
+    }
+  }
+
+  // ----------------------------------------------------------------
+  // LOAD REFERENCES
+  // ----------------------------------------------------------------
+  async function loadReferences() {
+    const [resTA, resKelas] = await Promise.all([
+      App.apiCall('getAcademicYears', {}),
+      App.apiCall('getClasses', { includeInactive: false })
+    ]);
+
+    if (resTA.success) allTA = resTA.data || [];
+    if (resKelas.success) allClasses = resKelas.data || [];
+
+    populateTADropdown();
+    populateKelasDropdown();
+
+    // Load master ekskul (SEMUA role butuh, untuk populate dropdown)
+    // Hanya tampilkan tabel master kalau admin
+    const resEkskul = await App.apiCall('getExtracurriculars', { includeInactive: false });
+    if (resEkskul.success) {
+      allEkskul = resEkskul.data || [];
+    }
+    if (isAdmin) {
+      document.getElementById('card-master').style.display = 'block';
+      await reloadMasterEkskul();
+    }
+
+    // Load coaching untuk pembina
+    if (isPembina && !isAdmin) {
+      const resCoach = await App.apiCall('getEkskulCoaches', {});
+      if (resCoach.success) {
+        myCoaching = resCoach.data || [];
+        const activeTA = allTA.find(function (t) { return String(t.aktif).toUpperCase() === 'TRUE'; });
+        if (activeTA) {
+          myCoaching = myCoaching.filter(function (c) {
+            return String(c.id_tahun_ajaran) === String(activeTA.id_tahun_ajaran);
+          });
+        }
+      }
+    }
+
+    populateEkskulDropdown();
+  }
+
+  async function reloadMasterEkskul() {
+    const resEkskul = await App.apiCall('getExtracurriculars', {
+      includeInactive: masterIncludeInactive
+    });
+    if (resEkskul.success) {
+      allEkskul = resEkskul.data || [];
+      renderMasterTable();
+    }
+  }
+
+  function populateTADropdown() {
+    if (!isAdmin) return;
+    const sel = document.getElementById('ek-filter-ta');
+    document.getElementById('wrap-filter-ta').style.display = 'block';
+    sel.innerHTML = '';
+    let activeTa = null;
+    allTA.forEach(function (t) {
+      const isActive = String(t.aktif).toUpperCase() === 'TRUE';
+      if (isActive) activeTa = t;
+      const opt = document.createElement('option');
+      opt.value = t.id_tahun_ajaran;
+      opt.textContent = t.tahun_ajaran + ' - ' + t.semester + (isActive ? ' (Aktif)' : '');
+      sel.appendChild(opt);
+    });
+    if (activeTa) sel.value = activeTa.id_tahun_ajaran;
+  }
+
+  function populateKelasDropdown() {
+    const sel = document.getElementById('ek-filter-kelas');
+    sel.innerHTML = '<option value="">- Pilih Kelas -</option>';
+    allClasses.forEach(function (k) {
+      const opt = document.createElement('option');
+      opt.value = k.id_kelas;
+      opt.textContent = k.nama_kelas;
+      sel.appendChild(opt);
+    });
+  }
+
+  function populateEkskulDropdown() {
+    const sel = document.getElementById('ek-filter-ekskul');
+    sel.innerHTML = '<option value="">- Pilih Ekskul -</option>';
+
+    let list = allEkskul;
+    // Pembina: hanya ekskul yang diampu
+    if (isPembina && !isAdmin && myCoaching.length > 0) {
+      const coachingIds = {};
+      myCoaching.forEach(function (c) { coachingIds[c.id_ekskul] = true; });
+      list = list.filter(function (e) { return coachingIds[e.id_ekskul]; });
+    }
+
+    list.forEach(function (e) {
+      const opt = document.createElement('option');
+      opt.value = e.id_ekskul;
+      opt.textContent = e.nama_ekskul;
+      sel.appendChild(opt);
+    });
+
+    // Jika hanya 1 ekskul (pembina), auto-select
+    if (list.length === 1) {
+      sel.value = list[0].id_ekskul;
+      onEkskulChange();
+    }
+
+    // Jika pembina tidak punya coaching
+    if (isPembina && !isAdmin && list.length === 0) {
+      document.getElementById('card-empty-state').style.display = 'block';
+    }
+  }
+
+  async function initDefaultSelection() {
+    if (isAdmin) {
+      const taSel = document.getElementById('ek-filter-ta');
+      if (taSel.value) {
+        currentTA = allTA.find(function (t) { return t.id_tahun_ajaran === taSel.value; });
+      }
+    } else {
+      currentTA = allTA.find(function (t) { return String(t.aktif).toUpperCase() === 'TRUE'; });
+    }
+  }
+
+  function onTaChange() {
+    const taSel = document.getElementById('ek-filter-ta');
+    currentTA = allTA.find(function (t) { return t.id_tahun_ajaran === taSel.value; });
+    document.getElementById('ek-filter-ekskul').value = '';
+    document.getElementById('ek-filter-kelas').value = '';
+    document.getElementById('card-info').style.display = 'none';
+    document.getElementById('card-table').style.display = 'none';
+  }
+
+  function onEkskulChange() {
+    const idEkskul = document.getElementById('ek-filter-ekskul').value;
+    if (!idEkskul) {
+      document.getElementById('card-info').style.display = 'none';
+      document.getElementById('card-table').style.display = 'none';
+      return;
+    }
+    currentEkskul = allEkskul.find(function (e) { return e.id_ekskul === idEkskul; });
+    document.getElementById('ek-filter-kelas').value = '';
+    document.getElementById('card-info').style.display = 'none';
+    document.getElementById('card-table').style.display = 'none';
+  }
+
+  function onKelasChange() {
+    const idKelas = document.getElementById('ek-filter-kelas').value;
+    if (!idKelas || !currentEkskul) {
+      document.getElementById('card-info').style.display = 'none';
+      document.getElementById('card-table').style.display = 'none';
+      return;
+    }
+    currentKelas = allClasses.find(function (k) { return k.id_kelas === idKelas; });
+    loadNilai();
+  }
+
+  // ----------------------------------------------------------------
+  // MASTER EKSKUL (ADMIN)
+  // ----------------------------------------------------------------
+  function renderMasterTable() {
+    const elTbody = document.getElementById('master-tbody');
+    const elTable = document.getElementById('master-table-wrap');
+    const elEmpty = document.getElementById('master-empty');
+    const elLoading = document.getElementById('master-loading');
+    const elCount = document.getElementById('master-count');
+
+    elLoading.style.display = 'none';
+
+    if (allEkskul.length === 0) {
+      elTable.style.display = 'none';
+      elEmpty.style.display = 'block';
+      if (elCount) elCount.textContent = '0';
+      return;
+    }
+
+    if (elCount) elCount.textContent = allEkskul.length;
+
+    let html = '';
+    allEkskul.forEach(function (e, idx) {
+      const isActive = String(e.aktif).toUpperCase() === 'TRUE';
+      const statusBadge = isActive
+        ? '<span class="badge badge-success">Aktif</span>'
+        : '<span class="badge badge-danger">Nonaktif</span>';
+
+      html += '<tr>' +
+        '<td class="text-center">' + (idx + 1) + '</td>' +
+        '<td><b>' + App.escapeHtml(e.nama_ekskul) + '</b></td>' +
+        '<td>' + statusBadge + '</td>' +
+        '<td class="text-center">' +
+        '<button class="btn btn-outline btn-sm" data-action="edit" data-id="' + e.id_ekskul + '">Edit</button> ' +
+        (isActive
+          ? '<button class="btn btn-danger btn-sm" data-action="delete" data-id="' + e.id_ekskul + '">Hapus</button>'
+          : '<button class="btn btn-warning btn-sm" data-action="reactivate" data-id="' + e.id_ekskul + '">Aktifkan</button>') +
+        '</td>' +
+        '</tr>';
+    });
+
+    elTbody.innerHTML = html;
+    elTable.style.display = 'block';
+    elEmpty.style.display = 'none';
+
+    App.qsa('[data-action]', elTbody).forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        const action = btn.getAttribute('data-action');
+        const id = btn.getAttribute('data-id');
+        const ekskul = allEkskul.find(function (e) { return e.id_ekskul === id; });
+        if (!ekskul) return;
+        if (action === 'edit') openEditModal(ekskul);
+        else if (action === 'delete') confirmDelete(ekskul);
+        else if (action === 'reactivate') confirmReactivate(ekskul);
+      });
+    });
+  }
+
+  function openCreateModal() {
+    const modal = App.showModal({
+      title: 'Tambah Ekskul Baru',
+      size: 'md',
+      body: '<div class="form-group">' +
+        '<label class="form-label">Nama Ekskul <span class="required">*</span></label>' +
+        '<input type="text" id="m-nama" class="form-control" placeholder="Mis: Pramuka, Paskibra" required>' +
+      '</div>',
+      footer: '<button class="btn btn-ghost" data-action="cancel">Batal</button>' +
+        '<button class="btn btn-primary" data-action="save">Simpan</button>'
+    });
+    modal.getFooter().querySelector('[data-action="cancel"]').addEventListener('click', modal.close);
+    modal.getFooter().querySelector('[data-action="save"]').addEventListener('click', function () {
+      submitMasterForm(modal, null);
+    });
+    modal.getBody().querySelector('#m-nama').focus();
+  }
+
+  function openEditModal(ekskul) {
+    const modal = App.showModal({
+      title: 'Edit Ekskul: ' + ekskul.nama_ekskul,
+      size: 'md',
+      body: '<div class="form-group">' +
+        '<label class="form-label">Nama Ekskul <span class="required">*</span></label>' +
+        '<input type="text" id="m-nama" class="form-control" value="' + App.escapeHtml(ekskul.nama_ekskul) + '" required>' +
+      '</div>',
+      footer: '<button class="btn btn-ghost" data-action="cancel">Batal</button>' +
+        '<button class="btn btn-primary" data-action="save">Simpan Perubahan</button>'
+    });
+    modal.getFooter().querySelector('[data-action="cancel"]').addEventListener('click', modal.close);
+    modal.getFooter().querySelector('[data-action="save"]').addEventListener('click', function () {
+      submitMasterForm(modal, ekskul);
+    });
+  }
+
+  async function submitMasterForm(modal, existingEkskul) {
+    const nama = modal.getBody().querySelector('#m-nama').value.trim();
+    if (!nama) {
+      App.toast.error('Nama ekskul wajib diisi');
+      return;
+    }
+    const saveBtn = modal.getFooter().querySelector('[data-action="save"]');
+    saveBtn.disabled = true;
+    saveBtn.innerHTML = '<span class="loading"></span> Menyimpan...';
+
+    let res;
+    if (existingEkskul) {
+      res = await App.apiCall('updateExtracurricular', {
+        id_ekskul: existingEkskul.id_ekskul,
+        nama_ekskul: nama
+      });
+    } else {
+      res = await App.apiCall('createExtracurricular', { nama_ekskul: nama });
+    }
+
+    saveBtn.disabled = false;
+    saveBtn.textContent = existingEkskul ? 'Simpan Perubahan' : 'Simpan';
+
+    if (res.success) {
+      App.toast.success(existingEkskul ? 'Ekskul diperbarui' : 'Ekskul ditambahkan');
+      modal.close();
+      await reloadMasterEkskul();
+      populateEkskulDropdown();
+    } else {
+      App.toast.error(res.message);
+    }
+  }
+
+  async function confirmDelete(ekskul) {
+    const ok = await App.confirmDialog({
+      title: 'Hapus Ekskul',
+      message: 'Yakin menonaktifkan ekskul "' + ekskul.nama_ekskul + '"?',
+      confirmText: 'Ya, Nonaktifkan',
+      type: 'danger'
+    });
+    if (!ok) return;
+    const res = await App.apiCall('deleteExtracurricular', { id_ekskul: ekskul.id_ekskul });
+    if (res.success) {
+      App.toast.success('Ekskul dinonaktifkan');
+      await reloadMasterEkskul();
+      populateEkskulDropdown();
+    } else {
+      App.toast.error(res.message);
+    }
+  }
+
+  async function confirmReactivate(ekskul) {
+    const ok = await App.confirmDialog({
+      title: 'Aktifkan Kembali',
+      message: 'Aktifkan kembali ekskul "' + ekskul.nama_ekskul + '"?',
+      confirmText: 'Ya, Aktifkan',
+      type: 'info'
+    });
+    if (!ok) return;
+    const res = await App.apiCall('updateExtracurricular', {
+      id_ekskul: ekskul.id_ekskul,
+      aktif: 'TRUE'
+    });
+    if (res.success) {
+      App.toast.success('Ekskul diaktifkan kembali');
+      await reloadMasterEkskul();
+      populateEkskulDropdown();
+    } else {
+      App.toast.error(res.message);
+    }
+  }
+
+  // ----------------------------------------------------------------
+  // LOAD NILAI EKSKUL
+  // ----------------------------------------------------------------
+  async function loadNilai() {
+    if (!currentEkskul || !currentKelas) return;
+
+    const elLoading = document.getElementById('ek-loading');
+    const elTable = document.getElementById('ek-table-wrap');
+    const elEmpty = document.getElementById('ek-empty');
+
+    elLoading.style.display = 'block';
+    elTable.style.display = 'none';
+    elEmpty.style.display = 'none';
+    document.getElementById('card-info').style.display = 'none';
+    document.getElementById('card-table').style.display = 'block';
+
+    const payload = {
+      id_ekskul: currentEkskul.id_ekskul,
+      id_kelas: currentKelas.id_kelas
+    };
+    if (currentTA) payload.id_tahun_ajaran = currentTA.id_tahun_ajaran;
+
+    const res = await App.apiCall('getExtracurricularGrades', payload);
+    elLoading.style.display = 'none';
+
+    if (!res.success) {
+      App.toast.error('Gagal memuat nilai: ' + res.message);
+      elEmpty.style.display = 'block';
+      return;
+    }
+
+    nilaiData = res.data;
+    localNilai = {};
+    dirtyNilai = {};
+
+    renderInfo();
+    renderTable();
+  }
+
+  function renderInfo() {
+    if (!nilaiData) return;
+    const ekskul = nilaiData.ekskul || {};
+    const ta = currentTA || {};
+    const siswaArr = nilaiData.siswa || [];
+
+    document.getElementById('info-ekskul').textContent = ekskul.nama_ekskul || '-';
+    document.getElementById('info-kelas').textContent = currentKelas.nama_kelas || '-';
+    document.getElementById('info-ta').textContent = (ta.tahun_ajaran || '') + ' ' + (ta.semester || '');
+    document.getElementById('info-jml').textContent = siswaArr.length;
+
+    const dinilai = siswaArr.filter(function (s) {
+      return String(s.nilai).trim() !== '';
+    }).length;
+    document.getElementById('info-dinilai').textContent = dinilai + ' / ' + siswaArr.length;
+
+    document.getElementById('card-info').style.display = 'block';
+  }
+
+  function renderTable() {
+    const elTbody = document.getElementById('ek-tbody');
+    const elTable = document.getElementById('ek-table-wrap');
+    const elEmpty = document.getElementById('ek-empty');
+    const siswaArr = (nilaiData && nilaiData.siswa) || [];
+
+    if (siswaArr.length === 0) {
+      elTable.style.display = 'none';
+      elEmpty.style.display = 'block';
+      return;
+    }
+
+    let html = '';
+    siswaArr.forEach(function (s, idx) {
+      const nilaiVal = localNilai[s.siswa.id_siswa] !== undefined
+        ? localNilai[s.siswa.id_siswa].nilai
+        : (s.nilai || '');
+      const deskripsiVal = localNilai[s.siswa.id_siswa] !== undefined
+        ? localNilai[s.siswa.id_siswa].deskripsi
+        : (s.deskripsi || '');
+
+      let optionsHtml = '<option value="">-</option>';
+      VALID_NILAI.forEach(function (n) {
+        const selected = nilaiVal === n ? ' selected' : '';
+        optionsHtml += '<option value="' + n + '"' + selected + '>' + n + ' — ' + NILAI_LABEL[n] + '</option>';
+      });
+
+      html += '<tr>' +
+        '<td class="text-center">' + (idx + 1) + '</td>' +
+        '<td><b>' + App.escapeHtml(s.siswa.nama_lengkap) + '</b></td>' +
+        '<td class="text-center">' +
+          '<select class="form-control nilai-select" ' +
+            'data-id-siswa="' + s.siswa.id_siswa + '" ' +
+            'style="width:100px; text-align:center;">' +
+            optionsHtml +
+          '</select>' +
+        '</td>' +
+        '<td>' +
+          '<textarea class="form-control deskripsi-textarea" ' +
+            'data-id-siswa="' + s.siswa.id_siswa + '" ' +
+            'placeholder="Deskripsi (opsional)..." ' +
+            'style="min-height:50px; max-height:100px; resize:vertical; font-size:0.82rem;">' + App.escapeHtml(deskripsiVal) + '</textarea>' +
+        '</td>' +
+        '</tr>';
+    });
+
+    elTbody.innerHTML = html;
+    elTable.style.display = 'block';
+
+    App.qsa('.nilai-select', elTbody).forEach(function (sel) {
+      sel.addEventListener('change', function () {
+        const idSiswa = sel.getAttribute('data-id-siswa');
+        if (!localNilai[idSiswa]) localNilai[idSiswa] = { nilai: '', deskripsi: '' };
+        localNilai[idSiswa].nilai = sel.value;
+        dirtyNilai[idSiswa] = true;
+        updateInfoDinilai();
+      });
+    });
+
+    App.qsa('.deskripsi-textarea', elTbody).forEach(function (ta) {
+      ta.addEventListener('input', function () {
+        const idSiswa = ta.getAttribute('data-id-siswa');
+        if (!localNilai[idSiswa]) localNilai[idSiswa] = { nilai: '', deskripsi: '' };
+        localNilai[idSiswa].deskripsi = ta.value;
+        dirtyNilai[idSiswa] = true;
+      });
+    });
+  }
+
+  function updateInfoDinilai() {
+    if (!nilaiData) return;
+    const siswaArr = nilaiData.siswa || [];
+    const dinilai = siswaArr.filter(function (s) {
+      const val = localNilai[s.siswa.id_siswa] !== undefined
+        ? localNilai[s.siswa.id_siswa].nilai
+        : (s.nilai || '');
+      return String(val).trim() !== '';
+    }).length;
+    document.getElementById('info-dinilai').textContent = dinilai + ' / ' + siswaArr.length;
+  }
+
+  // ----------------------------------------------------------------
+  // SAVE ALL
+  // ----------------------------------------------------------------
+  async function saveAll() {
+    if (!currentEkskul || !nilaiData) return;
+
+    const dirtyIds = Object.keys(dirtyNilai);
+    if (dirtyIds.length === 0) {
+      App.toast.info('Tidak ada perubahan untuk disimpan.');
+      return;
+    }
+
+    const items = dirtyIds.map(function (idSiswa) {
+      const data = localNilai[idSiswa];
+      return {
+        id_siswa: idSiswa,
+        nilai: data.nilai || '',
+        deskripsi: data.deskripsi || ''
+      };
+    });
+
+    const btn = document.getElementById('btn-save-nilai');
+    const loader = document.getElementById('load-save-nilai');
+    btn.disabled = true;
+    loader.classList.remove('d-none');
+
+    const payload = {
+      id_ekskul: currentEkskul.id_ekskul,
+      items: items
+    };
+    if (currentTA) payload.id_tahun_ajaran = currentTA.id_tahun_ajaran;
+
+    const res = await App.apiCall('saveExtracurricularGrade', payload);
+    btn.disabled = false;
+    loader.classList.add('d-none');
+
+    if (res.success) {
+      const d = res.data || {};
+      let msg = (d.total_saved || items.length) + ' nilai disimpan';
+      if (d.total_errors > 0) msg += ', ' + d.total_errors + ' gagal';
+      App.toast.success(msg);
+      dirtyNilai = {};
+      await loadNilai();
+    } else {
+      App.toast.error(res.message);
+    }
+  }
+
+  // ----------------------------------------------------------------
+  // MODAL: PREVIEW (read-only)
+  // ----------------------------------------------------------------
+  function openPreviewModal() {
+    if (!nilaiData) return;
+    const ekskul = nilaiData.ekskul || {};
+    const siswaArr = nilaiData.siswa || [];
+    const ta = currentTA || {};
+
+    let html = '<div class="mb-3" style="padding:10px; background:#f3f6f9; border-radius:6px;">' +
+      '<div class="text-sm text-muted">Ekskul</div>' +
+      '<div class="text-bold">' + App.escapeHtml(ekskul.nama_ekskul || '-') + '</div>' +
+      '<div class="text-xs text-muted mt-1">' + App.escapeHtml(currentKelas.nama_kelas || '') + ' · ' +
+        App.escapeHtml(ta.tahun_ajaran || '') + ' ' + App.escapeHtml(ta.semester || '') + ' · ' +
+        siswaArr.length + ' peserta</div>' +
+    '</div>';
+
+    const dinilai = siswaArr.filter(function (s) {
+      const val = localNilai[s.siswa.id_siswa] !== undefined
+        ? localNilai[s.siswa.id_siswa].nilai
+        : (s.nilai || '');
+      return String(val).trim() !== '';
+    }).length;
+
+    html += '<div class="mb-3 text-sm">' +
+      '<span class="badge badge-success">' + dinilai + ' dinilai</span> ' +
+      '<span class="badge badge-secondary">' + (siswaArr.length - dinilai) + ' belum</span>' +
+    '</div>';
+
+    html += '<div class="table-wrapper"><table class="table table-compact">' +
+      '<thead><tr>' +
+      '<th style="width:40px;">No</th>' +
+      '<th>Nama Siswa</th>' +
+      '<th style="width:100px;" class="text-center">Nilai</th>' +
+      '<th>Deskripsi</th>' +
+      '</tr></thead><tbody>';
+
+    siswaArr.forEach(function (s, idx) {
+      const nilaiVal = localNilai[s.siswa.id_siswa] !== undefined
+        ? localNilai[s.siswa.id_siswa].nilai
+        : (s.nilai || '');
+      const deskripsiVal = localNilai[s.siswa.id_siswa] !== undefined
+        ? localNilai[s.siswa.id_siswa].deskripsi
+        : (s.deskripsi || '');
+
+      const nilaiDisplay = nilaiVal
+        ? '<span class="badge badge-' + (nilaiVal === 'A' ? 'success' : nilaiVal === 'B' ? 'info' : nilaiVal === 'C' ? 'warning' : 'danger') + '">' + nilaiVal + '</span>'
+        : '<span class="text-muted text-xs">-</span>';
+      const deskripsiDisplay = deskripsiVal
+        ? App.escapeHtml(deskripsiVal)
+        : '<span class="text-muted text-xs"><i>-</i></span>';
+
+      html += '<tr>' +
+        '<td class="text-center">' + (idx + 1) + '</td>' +
+        '<td><b>' + App.escapeHtml(s.siswa.nama_lengkap) + '</b></td>' +
+        '<td class="text-center">' + nilaiDisplay + '</td>' +
+        '<td style="font-size:0.82rem;">' + deskripsiDisplay + '</td>' +
+        '</tr>';
+    });
+
+    html += '</tbody></table></div>';
+
+    App.showModal({
+      title: 'Preview Nilai — ' + (ekskul.nama_ekskul || ''),
+      size: 'xl',
+      body: html,
+      footer: '<button class="btn btn-ghost" data-action="close">Tutup</button>'
+    }).getFooter().querySelector('[data-action="close"]').addEventListener('click', function (e) {
+      e.target.closest('.modal-overlay').querySelector('.modal-close').click();
+    });
+  }
+
+})();
+</script>

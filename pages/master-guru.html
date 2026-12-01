@@ -1,0 +1,441 @@
+<!-- ============================================================ -->
+<!-- pages/master-guru.html                                        -->
+<!-- ============================================================ -->
+
+<div data-init="initMasterGuruPage">
+
+  <div class="page-header">
+    <div>
+      <h2>Data Guru</h2>
+      <div class="subtitle">Kelola data guru, role akses, dan reset password</div>
+    </div>
+    <div class="header-actions">
+      <button class="btn btn-primary" id="btn-add-guru">+ Tambah Guru</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-body">
+
+      <!-- Filter bar -->
+      <div class="d-flex gap-2 flex-wrap align-center mb-3">
+        <input type="text" id="guru-search" class="form-control"
+               placeholder="Cari nama, NIP, atau username..." style="max-width:320px;">
+        <label class="form-check" style="margin:0;">
+          <input type="checkbox" id="guru-show-inactive">
+          <span class="text-sm">Tampilkan yang nonaktif</span>
+        </label>
+        <span class="text-sm text-muted flex-1" style="text-align:right;">
+          Total: <b id="guru-count">0</b>
+        </span>
+      </div>
+
+      <!-- Loading -->
+      <div id="guru-loading" class="text-center" style="padding:40px;">
+        <div class="loading loading-dark" style="width:24px;height:24px;border-width:2px;"></div>
+      </div>
+
+      <!-- Table -->
+      <div id="guru-table-wrap" class="table-wrapper" style="display:none;">
+        <table class="table">
+          <thead>
+            <tr>
+              <th style="width:40px;">No</th>
+              <th>Nama</th>
+              <th>NIP / NIY</th>
+              <th>Username</th>
+              <th>Role</th>
+              <th>Status</th>
+              <th style="width:180px;" class="text-center">Aksi</th>
+            </tr>
+          </thead>
+          <tbody id="guru-tbody"></tbody>
+        </table>
+      </div>
+
+      <div id="guru-empty" style="display:none;" class="table-empty">
+        Tidak ada data guru.
+      </div>
+
+    </div>
+  </div>
+
+</div>
+
+<script>
+/* ==================================================================
+   MASTER GURU PAGE
+   ================================================================== */
+(function () {
+  'use strict';
+
+  let allTeachers = [];
+  let currentFilter = { search: '', includeInactive: false };
+
+  // ----------------------------------------------------------------
+  // LOAD & RENDER
+  // ----------------------------------------------------------------
+  async function loadTeachers() {
+    const elLoading = document.getElementById('guru-loading');
+    const elTable = document.getElementById('guru-table-wrap');
+    const elEmpty = document.getElementById('guru-empty');
+
+    elLoading.style.display = 'block';
+    elTable.style.display = 'none';
+    elEmpty.style.display = 'none';
+
+    const res = await App.apiCall('getTeachers', {
+      includeInactive: currentFilter.includeInactive
+    });
+
+    elLoading.style.display = 'none';
+
+    if (!res.success) {
+      App.toast.error('Gagal memuat guru: ' + res.message);
+      elEmpty.style.display = 'block';
+      return;
+    }
+
+    allTeachers = res.data || [];
+    renderTable();
+  }
+
+  function renderTable() {
+    const elTbody = document.getElementById('guru-tbody');
+    const elTable = document.getElementById('guru-table-wrap');
+    const elEmpty = document.getElementById('guru-empty');
+    const elCount = document.getElementById('guru-count');
+
+    // Filter search
+    let list = allTeachers;
+    if (currentFilter.search) {
+      const q = currentFilter.search.toLowerCase();
+      list = list.filter(function (g) {
+        return String(g.nama || '').toLowerCase().indexOf(q) !== -1
+          || String(g.nip || '').indexOf(q) !== -1
+          || String(g.niy || '').indexOf(q) !== -1
+          || String(g.username || '').toLowerCase().indexOf(q) !== -1;
+      });
+    }
+
+    elCount.textContent = list.length;
+
+    if (list.length === 0) {
+      elTable.style.display = 'none';
+      elEmpty.style.display = 'block';
+      return;
+    }
+
+    let html = '';
+    list.forEach(function (g, idx) {
+      const namaLengkap = formatNamaLengkap(g);
+      const roleBadges = formatRoleBadges(g.roles || {});
+      const statusBadge = g.aktif === 'TRUE'
+        ? '<span class="badge badge-success">Aktif</span>'
+        : '<span class="badge badge-danger">Nonaktif</span>';
+
+      html += '<tr>' +
+        '<td class="text-center">' + (idx + 1) + '</td>' +
+        '<td><b>' + App.escapeHtml(namaLengkap) + '</b></td>' +
+        '<td>' + App.escapeHtml(g.nip || g.niy || '-') + '</td>' +
+        '<td><code>' + App.escapeHtml(g.username || '-') + '</code></td>' +
+        '<td>' + roleBadges + '</td>' +
+        '<td>' + statusBadge + '</td>' +
+        '<td class="text-center">' +
+          '<button class="btn btn-outline btn-sm" data-action="edit" data-id="' + g.id_guru + '">Edit</button> ' +
+          '<button class="btn btn-warning btn-sm" data-action="reset" data-id="' + g.id_guru + '">Reset</button> ' +
+          (g.aktif === 'TRUE'
+            ? '<button class="btn btn-danger btn-sm" data-action="delete" data-id="' + g.id_guru + '">Hapus</button>'
+            : '') +
+        '</td>' +
+      '</tr>';
+    });
+
+    elTbody.innerHTML = html;
+    elTable.style.display = 'block';
+    elEmpty.style.display = 'none';
+
+    // Bind action buttons
+    App.qsa('[data-action]', elTbody).forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        const action = btn.getAttribute('data-action');
+        const id = btn.getAttribute('data-id');
+        const guru = allTeachers.find(function (g) { return g.id_guru === id; });
+        if (!guru) return;
+        if (action === 'edit') openEditModal(guru);
+        else if (action === 'delete') confirmDelete(guru);
+        else if (action === 'reset') confirmResetPassword(guru);
+      });
+    });
+  }
+
+  function formatNamaLengkap(g) {
+    const parts = [g.gelar_depan, g.nama, g.gelar_belakang].filter(Boolean);
+    return parts.join(' ').trim();
+  }
+
+  function formatRoleBadges(roles) {
+    const map = {
+      admin: { label: 'Admin', cls: 'badge-danger' },
+      guru_mapel: { label: 'Guru', cls: 'badge-info' },
+      wali_kelas: { label: 'Wali', cls: 'badge-success' },
+      pembina_ekskul: { label: 'Pembina', cls: 'badge-warning' },
+      kepala_sekolah: { label: 'Kepsek', cls: 'badge-secondary' }
+    };
+    const badges = [];
+    Object.keys(map).forEach(function (key) {
+      if (roles[key]) {
+        badges.push('<span class="badge ' + map[key].cls + '">' + map[key].label + '</span>');
+      }
+    });
+    return badges.length > 0 ? badges.join(' ') : '<span class="text-muted text-xs">-</span>';
+  }
+
+  // ----------------------------------------------------------------
+  // FORM MODAL (CREATE / EDIT)
+  // ----------------------------------------------------------------
+  function buildFormHtml(guru) {
+    const isEdit = !!guru;
+    guru = guru || {};
+    const roles = guru.roles || {};
+
+    return '' +
+      '<div class="form-row">' +
+        '<div class="form-group">' +
+          '<label class="form-label">Gelar Depan</label>' +
+          '<input type="text" id="f-gelar-depan" class="form-control" value="' + App.escapeHtml(guru.gelar_depan || '') + '" placeholder="Mis: Dr.">' +
+        '</div>' +
+        '<div class="form-group">' +
+          '<label class="form-label">Gelar Belakang</label>' +
+          '<input type="text" id="f-gelar-belakang" class="form-control" value="' + App.escapeHtml(guru.gelar_belakang || '') + '" placeholder="Mis: S.Pd., M.Si.">' +
+        '</div>' +
+      '</div>' +
+      '<div class="form-group">' +
+        '<label class="form-label">Nama Lengkap <span class="required">*</span></label>' +
+        '<input type="text" id="f-nama" class="form-control" value="' + App.escapeHtml(guru.nama || '') + '" required>' +
+      '</div>' +
+      '<div class="form-row">' +
+        '<div class="form-group">' +
+          '<label class="form-label">NIP</label>' +
+          '<input type="text" id="f-nip" class="form-control" value="' + App.escapeHtml(guru.nip || '') + '" placeholder="Untuk ASN">' +
+        '</div>' +
+        '<div class="form-group">' +
+          '<label class="form-label">NIY</label>' +
+          '<input type="text" id="f-niy" class="form-control" value="' + App.escapeHtml(guru.niy || '') + '" placeholder="Untuk Non ASN">' +
+        '</div>' +
+      '</div>' +
+      '<div class="form-row">' +
+        '<div class="form-group">' +
+          '<label class="form-label">Jenis Kepegawaian</label>' +
+          '<select id="f-jenis" class="form-control">' +
+            '<option value="Non ASN"' + (guru.jenis_kepegawaian === 'Non ASN' ? ' selected' : '') + '>Non ASN</option>' +
+            '<option value="ASN"' + (guru.jenis_kepegawaian === 'ASN' ? ' selected' : '') + '>ASN</option>' +
+          '</select>' +
+        '</div>' +
+        '<div class="form-group">' +
+          '<label class="form-label">Email</label>' +
+          '<input type="email" id="f-email" class="form-control" value="' + App.escapeHtml(guru.email || '') + '">' +
+        '</div>' +
+      '</div>' +
+      '<div class="form-group">' +
+        '<label class="form-label">Username <span class="required">*</span></label>' +
+        '<div class="d-flex gap-2">' +
+          '<input type="text" id="f-username" class="form-control" value="' + App.escapeHtml(guru.username || '') + '"' + (isEdit ? ' readonly style="background:#f3f4f6;"' : '') + '>' +
+          (isEdit ? '' : '<button type="button" class="btn btn-outline btn-sm" id="btn-gen-username">Generate</button>') +
+        '</div>' +
+        '<div class="form-help">ASN → NIP; Non ASN → nama depan+belakang (auto suffix jika bentrok)</div>' +
+      '</div>' +
+      '<div class="form-group">' +
+        '<label class="form-label">Role Akses</label>' +
+        '<div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">' +
+          '<label class="form-check"><input type="checkbox" id="r-admin"' + (roles.admin ? ' checked' : '') + '><span>Admin</span></label>' +
+          '<label class="form-check"><input type="checkbox" id="r-guru"' + (roles.guru_mapel ? ' checked' : '') + '><span>Guru Mapel</span></label>' +
+          '<label class="form-check"><input type="checkbox" id="r-wali"' + (roles.wali_kelas ? ' checked' : '') + '><span>Wali Kelas</span></label>' +
+          '<label class="form-check"><input type="checkbox" id="r-pembina"' + (roles.pembina_ekskul ? ' checked' : '') + '><span>Pembina Ekskul</span></label>' +
+          '<label class="form-check"><input type="checkbox" id="r-kepsek"' + (roles.kepala_sekolah ? ' checked' : '') + '><span>Kepala Sekolah</span></label>' +
+        '</div>' +
+      '</div>' +
+      (isEdit ? '' :
+        '<div class="form-help mt-2" style="padding:8px; background:#fff3e0; border-radius:4px;">' +
+          '💡 Password default akan di-set: <code>@guruduta123</code>' +
+        '</div>'
+      );
+  }
+
+  function openCreateModal() {
+    const modal = App.showModal({
+      title: 'Tambah Guru Baru',
+      size: 'lg',
+      body: buildFormHtml(null),
+      footer:
+        '<button class="btn btn-ghost" data-action="cancel">Batal</button>' +
+        '<button class="btn btn-primary" data-action="save">Simpan</button>'
+    });
+
+    modal.getFooter().querySelector('[data-action="cancel"]').addEventListener('click', modal.close);
+    modal.getFooter().querySelector('[data-action="save"]').addEventListener('click', function () {
+      submitForm(modal, null);
+    });
+
+    // Tombol generate username
+    const genBtn = modal.getBody().querySelector('#btn-gen-username');
+    if (genBtn) {
+      genBtn.addEventListener('click', async function () {
+        const nama = modal.getBody().querySelector('#f-nama').value.trim();
+        const nip = modal.getBody().querySelector('#f-nip').value.trim();
+        const jenis = modal.getBody().querySelector('#f-jenis').value;
+        if (!nama) { App.toast.warning('Isi nama dulu'); return; }
+        const res = await App.apiCall('generateUsername', {
+          nama: nama, nip: nip, jenis_kepegawaian: jenis
+        });
+        if (res.success) {
+          modal.getBody().querySelector('#f-username').value = res.data.username;
+          App.toast.success('Username: ' + res.data.username);
+        } else {
+          App.toast.error(res.message);
+        }
+      });
+    }
+  }
+
+  function openEditModal(guru) {
+    const modal = App.showModal({
+      title: 'Edit Guru: ' + formatNamaLengkap(guru),
+      size: 'lg',
+      body: buildFormHtml(guru),
+      footer:
+        '<button class="btn btn-ghost" data-action="cancel">Batal</button>' +
+        '<button class="btn btn-primary" data-action="save">Simpan Perubahan</button>'
+    });
+
+    modal.getFooter().querySelector('[data-action="cancel"]').addEventListener('click', modal.close);
+    modal.getFooter().querySelector('[data-action="save"]').addEventListener('click', function () {
+      submitForm(modal, guru);
+    });
+  }
+
+  async function submitForm(modal, existingGuru) {
+    const b = modal.getBody();
+    const nama = b.querySelector('#f-nama').value.trim();
+    if (!nama) {
+      App.toast.error('Nama wajib diisi');
+      b.querySelector('#f-nama').focus();
+      return;
+    }
+
+    const payload = {
+      gelar_depan: b.querySelector('#f-gelar-depan').value.trim(),
+      nama: nama,
+      gelar_belakang: b.querySelector('#f-gelar-belakang').value.trim(),
+      nip: b.querySelector('#f-nip').value.trim(),
+      niy: b.querySelector('#f-niy').value.trim(),
+      jenis_kepegawaian: b.querySelector('#f-jenis').value,
+      email: b.querySelector('#f-email').value.trim(),
+      roles: {
+        admin: b.querySelector('#r-admin').checked,
+        guru_mapel: b.querySelector('#r-guru').checked,
+        wali_kelas: b.querySelector('#r-wali').checked,
+        pembina_ekskul: b.querySelector('#r-pembina').checked,
+        kepala_sekolah: b.querySelector('#r-kepsek').checked
+      }
+    };
+
+    const saveBtn = modal.getFooter().querySelector('[data-action="save"]');
+    const originalText = saveBtn.textContent;
+    saveBtn.disabled = true;
+    saveBtn.innerHTML = '<span class="loading"></span> Menyimpan...';
+
+    let res;
+    if (existingGuru) {
+      payload.id_guru = existingGuru.id_guru;
+      res = await App.apiCall('updateTeacher', payload);
+    } else {
+      payload.username = b.querySelector('#f-username').value.trim();
+      res = await App.apiCall('createTeacher', payload);
+    }
+
+    saveBtn.disabled = false;
+    saveBtn.textContent = originalText;
+
+    if (res.success) {
+      App.toast.success(existingGuru ? 'Guru diperbarui' : 'Guru ditambahkan');
+      modal.close();
+      loadTeachers();
+    } else {
+      App.toast.error(res.message);
+    }
+  }
+
+  // ----------------------------------------------------------------
+  // DELETE
+  // ----------------------------------------------------------------
+  async function confirmDelete(guru) {
+    const ok = await App.confirmDialog({
+      title: 'Hapus Guru',
+      message: 'Yakin menonaktifkan guru "' + formatNamaLengkap(guru) + '"? Data tetap tersimpan (soft delete).',
+      confirmText: 'Ya, Nonaktifkan',
+      type: 'danger'
+    });
+    if (!ok) return;
+
+    App.showLoading();
+    const res = await App.apiCall('deleteTeacher', { id_guru: guru.id_guru });
+    App.hideLoading();
+
+    if (res.success) {
+      App.toast.success('Guru dinonaktifkan');
+      loadTeachers();
+    } else {
+      App.toast.error(res.message);
+    }
+  }
+
+  // ----------------------------------------------------------------
+  // RESET PASSWORD
+  // ----------------------------------------------------------------
+  async function confirmResetPassword(guru) {
+    const ok = await App.confirmDialog({
+      title: 'Reset Password',
+      message: 'Reset password guru "' + formatNamaLengkap(guru) + '" ke default @guruduta123?',
+      confirmText: 'Ya, Reset',
+      type: 'warning'
+    });
+    if (!ok) return;
+
+    App.showLoading();
+    const res = await App.apiCall('resetTeacherPassword', { id_guru: guru.id_guru });
+    App.hideLoading();
+
+    if (res.success) {
+      App.toast.success('Password direset ke @guruduta123');
+    } else {
+      App.toast.error(res.message);
+    }
+  }
+
+  // ----------------------------------------------------------------
+  // INIT
+  // ----------------------------------------------------------------
+  window.initMasterGuruPage = async function () {
+    // Bind search & filter
+    const searchInput = document.getElementById('guru-search');
+    const inactiveCheckbox = document.getElementById('guru-show-inactive');
+    const addBtn = document.getElementById('btn-add-guru');
+
+    searchInput.addEventListener('input', App.debounce(function () {
+      currentFilter.search = searchInput.value;
+      renderTable();
+    }, 250));
+
+    inactiveCheckbox.addEventListener('change', function () {
+      currentFilter.includeInactive = inactiveCheckbox.checked;
+      loadTeachers();
+    });
+
+    addBtn.addEventListener('click', openCreateModal);
+
+    await loadTeachers();
+  };
+
+})();
+</script>

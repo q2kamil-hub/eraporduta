@@ -1,0 +1,381 @@
+<!-- ============================================================ -->
+<!-- pages/master-kepsek.html                                      -->
+<!-- ============================================================ -->
+<div data-init="initMasterKepsekPage">
+  <div class="page-header">
+    <div>
+      <h2>Data Kepala Sekolah</h2>
+      <div class="subtitle">Kelola data kepala sekolah aktif, riwayat, dan tanda tangan digital</div>
+    </div>
+    <div class="header-actions">
+      <button class="btn btn-primary" id="btn-add-kepsek">+ Tambah / Ganti Kepala Sekolah</button>
+    </div>
+  </div>
+
+  <!-- KEPALA SEKOLAH AKTIF -->
+  <div class="card">
+    <div class="card-header">
+      <h3>Kepala Sekolah Aktif</h3>
+      <div class="card-actions" id="active-kepsek-actions" style="display:none;">
+        <button class="btn btn-outline btn-sm" id="btn-edit-kepsek">Edit Data</button>
+        <button class="btn btn-outline btn-sm" id="btn-upload-ttd">Upload TTD</button>
+      </div>
+    </div>
+    <div class="card-body" id="active-kepsek-content">
+      <div class="text-center text-muted" style="padding: 40px;">
+        <p>Belum ada data kepala sekolah aktif.</p>
+        <button class="btn btn-primary btn-sm mt-2" onclick="document.getElementById('btn-add-kepsek').click()">Tambah Data</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- RIWAYAT KEPALA SEKOLAH -->
+  <div class="card">
+    <div class="card-header">
+      <h3>Riwayat Kepala Sekolah</h3>
+    </div>
+    <div class="card-body">
+      <div id="kepsek-history-loading" class="text-center" style="padding: 20px;">
+        <div class="loading loading-dark" style="width:24px;height:24px;border-width:2px;"></div>
+      </div>
+      <div id="kepsek-history-wrap" class="table-wrapper" style="display:none;">
+        <table class="table table-compact">
+          <thead>
+            <tr>
+              <th>Nama</th>
+              <th>NIP</th>
+              <th>Tanggal Mulai</th>
+              <th>Tanggal Selesai</th>
+              <th>Status</th>
+            </tr>
+          </thead>
+          <tbody id="kepsek-history-tbody"></tbody>
+        </table>
+      </div>
+      <div id="kepsek-history-empty" style="display:none;" class="table-empty">
+        Belum ada riwayat data.
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ==================================================================
+MASTER KEPALA SEKOLAH PAGE
+================================================================== */
+(function () {
+  'use strict';
+
+  let activeKepsek = null;
+  let historyKepsek = [];
+  let pendingTtdFile = null;
+
+  // ----------------------------------------------------------------
+  // DRIVE URL NORMALIZER (sama seperti master-sekolah)
+  // ----------------------------------------------------------------
+  function normalizeDriveUrl(url) {
+    if (!url) return '';
+    const s = String(url);
+    let id = '';
+    const m1 = s.match(/[?&]id=([^&]+)/);
+    const m2 = s.match(/\/d\/([^\/?]+)/);
+    const m3 = s.match(/\/uc\?[^)]*id=([^&]+)/);
+    if (m1) id = m1[1];
+    else if (m2) id = m2[1];
+    else if (m3) id = m3[1];
+    if (id) return 'https://lh3.googleusercontent.com/d/' + id;
+    return s;
+  }
+
+  // ----------------------------------------------------------------
+  // INIT & LOAD
+  // ----------------------------------------------------------------
+  window.initMasterKepsekPage = async function () {
+    bindEvents();
+    await loadData();
+  };
+
+  async function loadData() {
+    await loadActive();
+    await loadHistory();
+  }
+
+  async function loadActive() {
+    const res = await App.apiCall('getPrincipal', {});
+    if (res.success && res.data) {
+      activeKepsek = res.data;
+      renderActive();
+    } else {
+      activeKepsek = null;
+      document.getElementById('active-kepsek-content').innerHTML = `
+        <div class="text-center text-muted" style="padding: 40px;">
+          <p>Belum ada data kepala sekolah aktif.</p>
+          <button class="btn btn-primary btn-sm mt-2" onclick="document.getElementById('btn-add-kepsek').click()">Tambah Data</button>
+        </div>`;
+      document.getElementById('active-kepsek-actions').style.display = 'none';
+    }
+  }
+
+  async function loadHistory() {
+    const elLoading = document.getElementById('kepsek-history-loading');
+    const elWrap = document.getElementById('kepsek-history-wrap');
+    const elEmpty = document.getElementById('kepsek-history-empty');
+    
+    elLoading.style.display = 'block';
+    elWrap.style.display = 'none';
+    elEmpty.style.display = 'none';
+
+    const res = await App.apiCall('getPrincipalHistory', {});
+    elLoading.style.display = 'none';
+
+    if (res.success && res.data && res.data.length > 0) {
+      historyKepsek = res.data;
+      renderHistory();
+    } else {
+      elEmpty.style.display = 'block';
+    }
+  }
+
+  function renderActive() {
+    if (!activeKepsek) return;
+    const namaLengkap = [activeKepsek.gelar_depan, activeKepsek.nama, activeKepsek.gelar_belakang].filter(Boolean).join(' ').trim();
+    const ttdUrl = normalizeDriveUrl(activeKepsek.ttd_url);
+    
+    const ttdHtml = ttdUrl 
+      ? `<img src="${ttdUrl}" alt="TTD" style="max-height:80px; max-width:200px; object-fit:contain; border:1px dashed #cbd5e1; padding:4px; background:#fff;" onerror="this.style.display='none'">`
+      : `<div style="height:80px; width:200px; border:1px dashed #cbd5e1; display:flex; align-items:center; justify-content:center; background:#f8fafc; color:#94a3b8; font-size:0.8rem;">Belum ada TTD</div>`;
+
+    document.getElementById('active-kepsek-content').innerHTML = `
+      <div class="form-row">
+        <div>
+          <div class="text-sm text-muted mb-1">Nama Lengkap</div>
+          <div class="text-lg text-bold">${App.escapeHtml(namaLengkap)}</div>
+          <div class="text-sm text-muted mt-1">NIP: ${App.escapeHtml(activeKepsek.nip || '-')}</div>
+        </div>
+        <div class="text-center">
+          <div class="text-sm text-muted mb-1">Tanda Tangan</div>
+          ${ttdHtml}
+        </div>
+      </div>
+      <div class="form-row mt-3">
+        <div>
+          <div class="text-sm text-muted">Tanggal Mulai</div>
+          <div>${App.formatDate(activeKepsek.tanggal_mulai) || '-'}</div>
+        </div>
+        <div>
+          <div class="text-sm text-muted">Tanggal Selesai</div>
+          <div>${App.formatDate(activeKepsek.tanggal_selesai) || '<span class="badge badge-success">Sedang Menjabat</span>'}</div>
+        </div>
+      </div>
+    `;
+    document.getElementById('active-kepsek-actions').style.display = 'flex';
+  }
+
+  function renderHistory() {
+    const elTbody = document.getElementById('kepsek-history-tbody');
+    const elWrap = document.getElementById('kepsek-history-wrap');
+    const elEmpty = document.getElementById('kepsek-history-empty');
+
+    if (historyKepsek.length === 0) {
+      elWrap.style.display = 'none';
+      elEmpty.style.display = 'block';
+      return;
+    }
+
+    let html = '';
+    historyKepsek.forEach(function (k) {
+      const namaLengkap = [k.gelar_depan, k.nama, k.gelar_belakang].filter(Boolean).join(' ').trim();
+      const isActive = String(k.aktif).toUpperCase() === 'TRUE';
+      html += `<tr>
+        <td><b>${App.escapeHtml(namaLengkap)}</b></td>
+        <td>${App.escapeHtml(k.nip || '-')}</td>
+        <td>${App.formatDate(k.tanggal_mulai) || '-'}</td>
+        <td>${App.formatDate(k.tanggal_selesai) || '-'}</td>
+        <td>${isActive ? '<span class="badge badge-success">Aktif</span>' : '<span class="badge badge-secondary">Selesai</span>'}</td>
+      </tr>`;
+    });
+    elTbody.innerHTML = html;
+    elWrap.style.display = 'block';
+    elEmpty.style.display = 'none';
+  }
+
+  // ----------------------------------------------------------------
+  // EVENT BINDINGS
+  // ----------------------------------------------------------------
+  function bindEvents() {
+    document.getElementById('btn-add-kepsek').addEventListener('click', () => openFormModal(null));
+    document.getElementById('btn-edit-kepsek').addEventListener('click', () => openFormModal(activeKepsek));
+    document.getElementById('btn-upload-ttd').addEventListener('click', openTtdModal);
+  }
+
+  // ----------------------------------------------------------------
+  // MODAL: FORM KEPALA SEKOLAH
+  // ----------------------------------------------------------------
+  function openFormModal(kepsek) {
+    const isEdit = !!kepsek;
+    kepsek = kepsek || {};
+    
+    const bodyHtml = `
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label">Gelar Depan</label>
+          <input type="text" id="k-gelar-depan" class="form-control" value="${App.escapeHtml(kepsek.gelar_depan || '')}" placeholder="Mis: Dr.">
+        </div>
+        <div class="form-group">
+          <label class="form-label">Gelar Belakang</label>
+          <input type="text" id="k-gelar-belakang" class="form-control" value="${App.escapeHtml(kepsek.gelar_belakang || '')}" placeholder="Mis: S.Pd., M.Si.">
+        </div>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Nama Lengkap <span class="required">*</span></label>
+        <input type="text" id="k-nama" class="form-control" value="${App.escapeHtml(kepsek.nama || '')}" required>
+      </div>
+      <div class="form-group">
+        <label class="form-label">NIP</label>
+        <input type="text" id="k-nip" class="form-control" value="${App.escapeHtml(kepsek.nip || '')}">
+      </div>
+      <div class="form-group">
+        <label class="form-label">Tanggal Mulai Menjabat</label>
+        <input type="date" id="k-tanggal-mulai" class="form-control" value="${kepsek.tanggal_mulai || new Date().toISOString().slice(0, 10)}">
+      </div>
+      ${isEdit ? `<input type="hidden" id="k-id" value="${kepsek.id_kepala}">` : ''}
+    `;
+
+    const modal = App.showModal({
+      title: isEdit ? 'Edit Data Kepala Sekolah' : 'Tambah Kepala Sekolah Baru',
+      size: 'md',
+      body: bodyHtml,
+      footer: `
+        <button class="btn btn-ghost" data-action="cancel">Batal</button>
+        <button class="btn btn-primary" data-action="save">${isEdit ? 'Simpan Perubahan' : 'Simpan'}</button>
+      `
+    });
+
+    modal.getFooter().querySelector('[data-action="cancel"]').addEventListener('click', modal.close);
+    modal.getFooter().querySelector('[data-action="save"]').addEventListener('click', async function () {
+      await submitForm(modal, isEdit);
+    });
+  }
+
+  async function submitForm(modal, isEdit) {
+    const nama = modal.getBody().querySelector('#k-nama').value.trim();
+    if (!nama) {
+      App.toast.error('Nama lengkap wajib diisi');
+      return;
+    }
+
+    const payload = {
+      gelar_depan: modal.getBody().querySelector('#k-gelar-depan').value.trim(),
+      nama: nama,
+      gelar_belakang: modal.getBody().querySelector('#k-gelar-belakang').value.trim(),
+      nip: modal.getBody().querySelector('#k-nip').value.trim(),
+      tanggal_mulai: modal.getBody().querySelector('#k-tanggal-mulai').value
+    };
+
+    if (isEdit) {
+      payload.id_kepala = modal.getBody().querySelector('#k-id').value;
+    }
+
+    const saveBtn = modal.getFooter().querySelector('[data-action="save"]');
+    saveBtn.disabled = true;
+    saveBtn.innerHTML = '<span class="loading"></span> Menyimpan...';
+
+    const action = isEdit ? 'updatePrincipal' : 'createPrincipal';
+    const res = await App.apiCall(action, payload);
+
+    saveBtn.disabled = false;
+    saveBtn.textContent = isEdit ? 'Simpan Perubahan' : 'Simpan';
+
+    if (res.success) {
+      App.toast.success(isEdit ? 'Data diperbarui' : 'Kepala sekolah baru ditambahkan (yang lama otomatis nonaktif)');
+      modal.close();
+      await loadData();
+    } else {
+      App.toast.error(res.message);
+    }
+  }
+
+  // ----------------------------------------------------------------
+  // MODAL: UPLOAD TTD
+  // ----------------------------------------------------------------
+  function openTtdModal() {
+    const bodyHtml = `
+      <div class="text-center mb-3">
+        <div style="height:100px; display:flex; align-items:center; justify-content:center; background:#f8fafc; border:1px dashed #cbd5e1; border-radius:8px; margin-bottom:12px;">
+          <img id="preview-ttd" src="" alt="Preview TTD" style="max-height:90px; max-width:100%; display:none;">
+          <span id="placeholder-ttd" class="text-muted text-sm">Pilih file untuk preview</span>
+        </div>
+        <input type="file" id="file-ttd" class="d-none" accept="image/png, image/jpeg, image/jpg">
+        <button class="btn btn-outline btn-sm" onclick="document.getElementById('file-ttd').click()">Pilih File TTD</button>
+        <div class="form-help mt-2">Format: PNG (transparan lebih baik) / JPG. Maksimal 2MB.</div>
+      </div>
+    `;
+
+    const modal = App.showModal({
+      title: 'Upload Tanda Tangan Kepala Sekolah',
+      size: 'sm',
+      body: bodyHtml,
+      footer: `
+        <button class="btn btn-ghost" data-action="cancel">Batal</button>
+        <button class="btn btn-primary" id="btn-save-ttd" disabled>Upload TTD</button>
+      `
+    });
+
+    modal.getFooter().querySelector('[data-action="cancel"]').addEventListener('click', modal.close);
+    
+    const fileInput = modal.getBody().querySelector('#file-ttd');
+    const uploadBtn = modal.getFooter().querySelector('#btn-save-ttd');
+
+    fileInput.addEventListener('change', function (e) {
+      const file = e.target.files[0];
+      if (!file) return;
+      if (file.size > 2 * 1024 * 1024) {
+        App.toast.error('Ukuran file maksimal 2MB');
+        e.target.value = '';
+        return;
+      }
+      pendingTtdFile = file;
+      uploadBtn.disabled = false;
+      
+      const reader = new FileReader();
+      reader.onload = function (ev) {
+        modal.getBody().querySelector('#preview-ttd').src = ev.target.result;
+        modal.getBody().querySelector('#preview-ttd').style.display = 'block';
+        modal.getBody().querySelector('#placeholder-ttd').style.display = 'none';
+      };
+      reader.readAsDataURL(file);
+    });
+
+    uploadBtn.addEventListener('click', async function () {
+      if (!pendingTtdFile) return;
+      
+      uploadBtn.disabled = true;
+      uploadBtn.innerHTML = '<span class="loading"></span> Mengupload...';
+
+      try {
+        const base64 = await App.readFileAsBase64(pendingTtdFile);
+        const res = await App.apiCall('uploadPrincipalSignature', {
+          base64: base64,
+          filename: pendingTtdFile.name,
+          mimeType: pendingTtdFile.type
+        });
+
+        if (res.success) {
+          App.toast.success('Tanda tangan berhasil diupload');
+          modal.close();
+          await loadActive(); // Refresh tampilan aktif
+        } else {
+          App.toast.error(res.message);
+          uploadBtn.disabled = false;
+          uploadBtn.textContent = 'Upload TTD';
+        }
+      } catch (err) {
+        App.toast.error('Gagal membaca file: ' + err.message);
+        uploadBtn.disabled = false;
+        uploadBtn.textContent = 'Upload TTD';
+      }
+    });
+  }
+
+})();
+</script>

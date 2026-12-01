@@ -1,0 +1,373 @@
+<!-- ============================================================ -->
+<!-- pages/cetak-leger.html                                        -->
+<!-- ============================================================ -->
+<div data-init="initCetakLegerPage">
+  <div class="page-header">
+    <div>
+      <h2>Cetak Leger</h2>
+      <div class="subtitle">Daftar nilai seluruh mata pelajaran untuk satu kelas (Grid Format)</div>
+    </div>
+  </div>
+
+  <!-- FILTER -->
+  <div class="card">
+    <div class="card-body">
+      <div class="form-row-3">
+        <div class="form-group" id="wrap-filter-ta" style="display:none;">
+          <label class="form-label">Tahun Ajaran</label>
+          <select id="lg-filter-ta" class="form-control">
+            <option value="">Memuat...</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Kelas <span class="required">*</span></label>
+          <select id="lg-filter-kelas" class="form-control">
+            <option value="">Memuat...</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Info</label>
+          <div id="lg-status-badge" class="mt-2">
+            <span class="badge badge-secondary">-</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- INFO KELAS -->
+  <div class="card" id="card-info" style="display:none;">
+    <div class="card-body">
+      <div class="d-flex gap-4 flex-wrap">
+        <div>
+          <div class="text-sm text-muted">Kelas</div>
+          <div class="text-lg text-bold" id="info-kelas">-</div>
+        </div>
+        <div>
+          <div class="text-sm text-muted">Tahun Ajaran</div>
+          <div class="text-lg text-bold" id="info-ta">-</div>
+        </div>
+        <div>
+          <div class="text-sm text-muted">Jumlah Siswa</div>
+          <div class="text-lg text-bold" id="info-jml">-</div>
+        </div>
+        <div>
+          <div class="text-sm text-muted">Jumlah Mapel</div>
+          <div class="text-lg text-bold" id="info-mapel">-</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- AKSI PENCETAKAN -->
+  <div class="card" id="card-actions" style="display:none;">
+    <div class="card-header">
+      <h3>Aksi Pencetakan</h3>
+    </div>
+    <div class="card-body">
+      <div class="form-help mb-3" style="padding:8px; background:#e3f2fd; border-radius:4px;">
+        💡 <b>Preview</b> menampilkan tabel nilai dalam format HTML (cepat). <b>Download PDF</b> menghasilkan file PDF siap cetak dengan kop surat sekolah.
+      </div>
+      <div class="d-flex gap-2 flex-wrap">
+        <button class="btn btn-outline" id="btn-preview" disabled>
+          👁 Preview Leger
+        </button>
+        <button class="btn btn-primary" id="btn-download" disabled>
+          <span class="loading d-none" id="load-download"></span>
+          ⬇ Download PDF Leger
+        </button>
+      </div>
+      <div id="action-status" class="mt-3 text-sm text-muted">
+        Pilih kelas untuk mengaktifkan tombol.
+      </div>
+    </div>
+  </div>
+
+  <!-- EMPTY STATE -->
+  <div class="card" id="card-empty-state" style="display:none;">
+    <div class="card-body text-center" style="padding:40px;">
+      <p class="text-muted mb-2">Belum ada kelas yang dapat Anda akses.</p>
+      <p class="text-sm text-muted">Wali kelas hanya dapat mencetak leger kelas yang diampunya.</p>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ==================================================================
+CETAK LEGER PAGE
+- Admin: filter TA + semua kelas
+- Wali kelas: kelasnya sendiri (TA aktif)
+- Kepala sekolah: semua kelas (TA aktif)
+- Preview pakai getMonitoringGrades (HTML table)
+- Download pakai generateLedgerPDF (Backend PDF)
+================================================================== */
+(function () {
+  'use strict';
+
+  let allTA = [];
+  let allClasses = [];
+  let currentTA = null;
+  let currentKelas = null;
+  let monitoringData = null; // Data dari getMonitoringGrades
+  let isAdmin = false;
+  let isKepsek = false;
+
+  // ----------------------------------------------------------------
+  // INIT
+  // ----------------------------------------------------------------
+  window.initCetakLegerPage = async function () {
+    isAdmin = App.session.hasRole('admin');
+    isKepsek = App.session.hasRole('kepala_sekolah');
+    bindEvents();
+    await loadReferences();
+    await initDefaultSelection();
+  };
+
+  function bindEvents() {
+    document.getElementById('lg-filter-ta').addEventListener('change', onTaChange);
+    document.getElementById('lg-filter-kelas').addEventListener('change', onKelasChange);
+    document.getElementById('btn-preview').addEventListener('click', doPreview);
+    document.getElementById('btn-download').addEventListener('click', doDownload);
+  }
+
+  // ----------------------------------------------------------------
+  // LOAD REFERENCES
+  // ----------------------------------------------------------------
+  async function loadReferences() {
+    const [resTA, resKelas] = await Promise.all([
+      App.apiCall('getAcademicYears', {}),
+      App.apiCall('getClasses', { includeInactive: false })
+    ]);
+
+    if (resTA.success) allTA = resTA.data || [];
+    if (resKelas.success) allClasses = resKelas.data || [];
+
+    populateTADropdown();
+  }
+
+  function populateTADropdown() {
+    if (!isAdmin) return;
+    const sel = document.getElementById('lg-filter-ta');
+    document.getElementById('wrap-filter-ta').style.display = 'block';
+    sel.innerHTML = '';
+    let activeTa = null;
+    allTA.forEach(function (t) {
+      const isActive = String(t.aktif).toUpperCase() === 'TRUE';
+      if (isActive) activeTa = t;
+      const opt = document.createElement('option');
+      opt.value = t.id_tahun_ajaran;
+      opt.textContent = t.tahun_ajaran + ' - ' + t.semester + (isActive ? ' (Aktif)' : '');
+      sel.appendChild(opt);
+    });
+    if (activeTa) sel.value = activeTa.id_tahun_ajaran;
+  }
+
+  async function initDefaultSelection() {
+    if (isAdmin) {
+      const taSel = document.getElementById('lg-filter-ta');
+      if (taSel.value) currentTA = allTA.find(function (t) { return t.id_tahun_ajaran === taSel.value; });
+      
+      const sel = document.getElementById('lg-filter-kelas');
+      sel.innerHTML = '<option value="">- Pilih Kelas -</option>';
+      allClasses.forEach(function (k) {
+        const opt = document.createElement('option');
+        opt.value = k.id_kelas;
+        opt.textContent = k.nama_kelas;
+        sel.appendChild(opt);
+      });
+    } else {
+      // Wali & Kepsek
+      currentTA = allTA.find(function (t) { return String(t.aktif).toUpperCase() === 'TRUE'; });
+      
+      const sel = document.getElementById('lg-filter-kelas');
+      sel.innerHTML = '<option value="">Memuat kelas...</option>';
+
+      if (isKepsek) {
+        // Kepsek: semua kelas
+        sel.innerHTML = '<option value="">- Pilih Kelas -</option>';
+        allClasses.forEach(function (k) {
+          const opt = document.createElement('option');
+          opt.value = k.id_kelas;
+          opt.textContent = k.nama_kelas;
+          sel.appendChild(opt);
+        });
+      } else {
+        // Wali kelas: hanya kelasnya
+        const res = await App.apiCall('getMyHomeroomClass', {});
+        if (res.success && res.data && res.data.length > 0) {
+          sel.innerHTML = '';
+          res.data.forEach(function (w) {
+            const opt = document.createElement('option');
+            opt.value = w.id_kelas;
+            opt.textContent = w.nama_kelas;
+            sel.appendChild(opt);
+          });
+          sel.value = res.data[0].id_kelas;
+          onKelasChange();
+        } else {
+          document.getElementById('card-empty-state').style.display = 'block';
+          document.getElementById('card-info').style.display = 'none';
+          document.getElementById('card-actions').style.display = 'none';
+        }
+      }
+    }
+  }
+
+  function onTaChange() {
+    const taSel = document.getElementById('lg-filter-ta');
+    currentTA = allTA.find(function (t) { return t.id_tahun_ajaran === taSel.value; });
+    document.getElementById('lg-filter-kelas').value = '';
+    resetView();
+  }
+
+  function resetView() {
+    currentKelas = null;
+    monitoringData = null;
+    document.getElementById('card-info').style.display = 'none';
+    document.getElementById('card-actions').style.display = 'none';
+    document.getElementById('btn-preview').disabled = true;
+    document.getElementById('btn-download').disabled = true;
+    document.getElementById('action-status').textContent = 'Pilih kelas untuk mengaktifkan tombol.';
+    document.getElementById('lg-status-badge').innerHTML = '<span class="badge badge-secondary">-</span>';
+  }
+
+  function onKelasChange() {
+    const idKelas = document.getElementById('lg-filter-kelas').value;
+    if (!idKelas) { resetView(); return; }
+    currentKelas = allClasses.find(function (k) { return k.id_kelas === idKelas; });
+    loadMonitoringData();
+  }
+
+  // ----------------------------------------------------------------
+  // LOAD MONITORING DATA (Untuk Preview & Info)
+  // ----------------------------------------------------------------
+  async function loadMonitoringData() {
+    if (!currentKelas || !currentTA) return;
+
+    const statusEl = document.getElementById('lg-status-badge');
+    statusEl.innerHTML = '<span class="badge badge-info">Memuat data...</span>';
+    document.getElementById('card-actions').style.display = 'none';
+    document.getElementById('card-info').style.display = 'none';
+
+    const res = await App.apiCall('getMonitoringGrades', {
+      id_kelas: currentKelas.id_kelas,
+      id_tahun_ajaran: currentTA.id_tahun_ajaran
+    });
+
+    if (res.success) {
+      monitoringData = res.data;
+      renderInfo();
+      document.getElementById('card-actions').style.display = 'block';
+      document.getElementById('btn-preview').disabled = false;
+      document.getElementById('btn-download').disabled = false;
+      
+      const jmlSiswa = monitoringData.siswa ? monitoringData.siswa.length : 0;
+      const jmlMapel = monitoringData.mapel ? monitoringData.mapel.length : 0;
+      statusEl.innerHTML = '<span class="badge badge-success">Siap Cetak (' + jmlSiswa + ' siswa)</span>';
+      document.getElementById('action-status').textContent = 'Kelas ' + currentKelas.nama_kelas + ' siap dicetak.';
+    } else {
+      monitoringData = null;
+      statusEl.innerHTML = '<span class="badge badge-danger">Gagal memuat</span>';
+      document.getElementById('action-status').textContent = 'Error: ' + res.message;
+    }
+  }
+
+  function renderInfo() {
+    if (!monitoringData) return;
+    const k = monitoringData.kelas || {};
+    const ta = currentTA || {};
+    const siswaArr = monitoringData.siswa || [];
+    const mapelArr = monitoringData.mapel || [];
+
+    document.getElementById('info-kelas').textContent = k.nama_kelas || '-';
+    document.getElementById('info-ta').textContent = (ta.tahun_ajaran || '') + ' ' + (ta.semester || '');
+    document.getElementById('info-jml').textContent = siswaArr.length;
+    document.getElementById('info-mapel').textContent = mapelArr.length;
+
+    document.getElementById('card-info').style.display = 'block';
+  }
+
+  // ----------------------------------------------------------------
+  // PREVIEW LEGER (HTML Modal)
+  // ----------------------------------------------------------------
+  function doPreview() {
+    if (!monitoringData) return;
+    const k = monitoringData.kelas || {};
+    const ta = currentTA || {};
+    const mapelArr = monitoringData.mapel || [];
+    const siswaArr = monitoringData.siswa || [];
+
+    // Build Header
+    let theadHtml = '<tr><th style="position:sticky;left:0;background:#f3f6f9;z-index:2;min-width:40px;">No</th>' +
+      '<th style="position:sticky;left:40px;background:#f3f6f9;z-index:2;min-width:180px;">Nama Siswa</th>';
+    mapelArr.forEach(function (m) {
+      theadHtml += '<th class="text-center" title="' + App.escapeHtml(m.nama_mapel) + '">' + App.escapeHtml(m.singkatan) + '</th>';
+    });
+    theadHtml += '<th class="text-center" style="background:#f3f6f9;">Jml</th><th class="text-center" style="background:#f3f6f9;">Rata</th></tr>';
+
+    // Build Body
+    let tbodyHtml = '';
+    siswaArr.forEach(function (s, idx) {
+      tbodyHtml += '<tr>';
+      tbodyHtml += '<td class="text-center" style="position:sticky;left:0;background:#fff;z-index:1;">' + (idx + 1) + '</td>';
+      tbodyHtml += '<td style="position:sticky;left:40px;background:#fff;z-index:1;"><b>' + App.escapeHtml(s.siswa.nama_lengkap) + '</b></td>';
+      
+      let sum = 0, count = 0;
+      s.nilai_per_mapel.forEach(function (n) {
+        const val = n.nilai !== '' && n.nilai !== null ? Number(n.nilai) : 0;
+        tbodyHtml += '<td class="text-center">' + (val > 0 ? val : '-') + '</td>';
+        if (val > 0) { sum += val; count++; }
+      });
+      const avg = count > 0 ? Math.round(sum / count) : 0;
+      tbodyHtml += '<td class="text-center"><b>' + (sum > 0 ? sum : '-') + '</b></td>';
+      tbodyHtml += '<td class="text-center"><b>' + (avg > 0 ? avg : '-') + '</b></td>';
+      tbodyHtml += '</tr>';
+    });
+
+    const html = '<div class="mb-3" style="padding:10px; background:#f3f6f9; border-radius:6px;">' +
+      '<div class="text-bold">' + App.escapeHtml(k.nama_kelas) + '</div>' +
+      '<div class="text-xs text-muted">' + App.escapeHtml(ta.tahun_ajaran || '') + ' ' + App.escapeHtml(ta.semester || '') + ' · ' + siswaArr.length + ' siswa · ' + mapelArr.length + ' mapel</div>' +
+    '</div>' +
+    '<div class="table-wrapper" style="max-height:60vh; overflow:auto;">' +
+    '<table class="table table-compact"><thead>' + theadHtml + '</thead><tbody>' + tbodyHtml + '</tbody></table></div>';
+
+    const modal = App.showModal({
+      title: 'Preview Leger — ' + (k.nama_kelas || ''),
+      size: 'xl',
+      body: html,
+      footer: '<button class="btn btn-ghost" data-action="close">Tutup</button>'
+    });
+    modal.getFooter().querySelector('[data-action="close"]').addEventListener('click', function (e) {
+      e.target.closest('.modal-overlay').querySelector('.modal-close').click();
+    });
+  }
+
+  // ----------------------------------------------------------------
+  // DOWNLOAD PDF
+  // ----------------------------------------------------------------
+  async function doDownload() {
+    if (!currentKelas || !currentTA) return;
+
+    const btn = document.getElementById('btn-download');
+    const loader = document.getElementById('load-download');
+    btn.disabled = true;
+    loader.classList.remove('d-none');
+
+    const res = await App.apiCall('generateLedgerPDF', {
+      id_kelas: currentKelas.id_kelas,
+      id_tahun_ajaran: currentTA.id_tahun_ajaran
+    });
+
+    btn.disabled = false;
+    loader.classList.add('d-none');
+
+    if (res.success && res.data) {
+      App.downloadBase64(res.data.base64, res.data.filename, res.data.mimeType);
+      App.toast.success('PDF Leger berhasil diunduh');
+    } else {
+      App.toast.error(res.message || 'Gagal generate PDF Leger');
+    }
+  }
+
+})();
+</script>

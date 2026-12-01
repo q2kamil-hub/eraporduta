@@ -1,0 +1,344 @@
+<!-- ============================================================ -->
+<!-- pages/master-mapel.html                                       -->
+<!-- ============================================================ -->
+<div data-init="initMasterMapelPage">
+  <div class="page-header">
+    <div>
+      <h2>Data Mata Pelajaran</h2>
+      <div class="subtitle">Kelola mata pelajaran, singkatan, dan urutan di rapor</div>
+    </div>
+    <div class="header-actions">
+      <button class="btn btn-primary" id="btn-add-mapel">+ Tambah Mapel</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-body">
+      <div class="d-flex gap-2 flex-wrap align-center mb-3">
+        <input type="text" id="mapel-search" class="form-control"
+               placeholder="Cari nama atau singkatan..." style="max-width:280px;">
+        <label class="form-check" style="margin:0;">
+          <input type="checkbox" id="mapel-show-inactive">
+          <span class="text-sm">Tampilkan nonaktif</span>
+        </label>
+        <span class="text-sm text-muted flex-1" style="text-align:right;">
+          Total: <b id="mapel-count">0</b>
+        </span>
+      </div>
+
+      <div id="mapel-loading" class="text-center" style="padding:40px;">
+        <div class="loading loading-dark" style="width:24px;height:24px;border-width:2px;"></div>
+      </div>
+
+      <div id="mapel-table-wrap" class="table-wrapper" style="display:none;">
+        <table class="table">
+          <thead>
+            <tr>
+              <th style="width:50px;">No</th>
+              <th>Nama Mata Pelajaran</th>
+              <th style="width:100px;">Singkatan</th>
+              <th style="width:130px;">Urutan Rapor</th>
+              <th style="width:100px;">Status</th>
+              <th style="width:180px;" class="text-center">Aksi</th>
+            </tr>
+          </thead>
+          <tbody id="mapel-tbody"></tbody>
+        </table>
+      </div>
+
+      <div id="mapel-empty" style="display:none;" class="table-empty">
+        Tidak ada data mata pelajaran.
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ==================================================================
+MASTER MAPEL PAGE
+================================================================== */
+(function () {
+  'use strict';
+
+  let allSubjects = [];
+  let currentFilter = { search: '', includeInactive: false };
+
+  // ----------------------------------------------------------------
+  // LOAD & RENDER
+  // ----------------------------------------------------------------
+  async function loadSubjects() {
+    const elLoading = document.getElementById('mapel-loading');
+    const elTable = document.getElementById('mapel-table-wrap');
+    const elEmpty = document.getElementById('mapel-empty');
+
+    elLoading.style.display = 'block';
+    elTable.style.display = 'none';
+    elEmpty.style.display = 'none';
+
+    const res = await App.apiCall('getSubjects', {
+      includeInactive: currentFilter.includeInactive
+    });
+
+    elLoading.style.display = 'none';
+
+    if (!res.success) {
+      App.toast.error('Gagal memuat mapel: ' + res.message);
+      elEmpty.style.display = 'block';
+      return;
+    }
+
+    allSubjects = res.data || [];
+    renderTable();
+  }
+
+  function renderTable() {
+    const elTbody = document.getElementById('mapel-tbody');
+    const elTable = document.getElementById('mapel-table-wrap');
+    const elEmpty = document.getElementById('mapel-empty');
+    const elCount = document.getElementById('mapel-count');
+
+    let list = allSubjects;
+    if (currentFilter.search) {
+      const q = currentFilter.search.toLowerCase();
+      list = list.filter(function (m) {
+        return String(m.nama_mapel || '').toLowerCase().indexOf(q) !== -1
+            || String(m.singkatan || '').toLowerCase().indexOf(q) !== -1;
+      });
+    }
+
+    // Backend sudah sort by nomor_urut_rapor, tapi kita sort ulang di sini
+    // untuk memastikan urutan konsisten
+    list = list.slice().sort(function (a, b) {
+      const na = Number(a.nomor_urut_rapor) || 999;
+      const nb = Number(b.nomor_urut_rapor) || 999;
+      if (na !== nb) return na - nb;
+      return String(a.nama_mapel).localeCompare(String(b.nama_mapel));
+    });
+
+    elCount.textContent = list.length;
+
+    if (list.length === 0) {
+      elTable.style.display = 'none';
+      elEmpty.style.display = 'block';
+      return;
+    }
+
+    let html = '';
+    list.forEach(function (m, idx) {
+      const statusBadge = m.aktif === 'TRUE'
+        ? '<span class="badge badge-success">Aktif</span>'
+        : '<span class="badge badge-danger">Nonaktif</span>';
+
+      html += '<tr>' +
+        '<td class="text-center">' + (idx + 1) + '</td>' +
+        '<td><b>' + App.escapeHtml(m.nama_mapel) + '</b></td>' +
+        '<td><code>' + App.escapeHtml(m.singkatan || '-') + '</code></td>' +
+        '<td class="text-center">' + App.escapeHtml(String(m.nomor_urut_rapor || '-')) + '</td>' +
+        '<td>' + statusBadge + '</td>' +
+        '<td class="text-center">' +
+        '<button class="btn btn-outline btn-sm" data-action="edit" data-id="' + m.id_mapel + '">Edit</button> ' +
+        (m.aktif === 'TRUE'
+          ? '<button class="btn btn-danger btn-sm" data-action="delete" data-id="' + m.id_mapel + '">Hapus</button>'
+          : '<button class="btn btn-warning btn-sm" data-action="reactivate" data-id="' + m.id_mapel + '">Aktifkan</button>') +
+        '</td>' +
+        '</tr>';
+    });
+
+    elTbody.innerHTML = html;
+    elTable.style.display = 'block';
+    elEmpty.style.display = 'none';
+
+    App.qsa('[data-action]', elTbody).forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        const action = btn.getAttribute('data-action');
+        const id = btn.getAttribute('data-id');
+        const mapel = allSubjects.find(function (m) { return m.id_mapel === id; });
+        if (!mapel) return;
+
+        if (action === 'edit') openEditModal(mapel);
+        else if (action === 'delete') confirmDelete(mapel);
+        else if (action === 'reactivate') confirmReactivate(mapel);
+      });
+    });
+  }
+
+  // ----------------------------------------------------------------
+  // FORM MODAL (CREATE / EDIT)
+  // ----------------------------------------------------------------
+  function buildFormHtml(mapel) {
+    const isEdit = !!mapel;
+    mapel = mapel || {};
+
+    return '' +
+      '<div class="form-group">' +
+        '<label class="form-label">Nama Mata Pelajaran <span class="required">*</span></label>' +
+        '<input type="text" id="m-nama" class="form-control" value="' + App.escapeHtml(mapel.nama_mapel || '') + '" placeholder="Mis: Matematika, IPA" required>' +
+      '</div>' +
+      '<div class="form-row">' +
+        '<div class="form-group">' +
+          '<label class="form-label">Singkatan <span class="required">*</span></label>' +
+          '<input type="text" id="m-singkatan" class="form-control" value="' + App.escapeHtml(mapel.singkatan || '') + '" placeholder="Mis: MTK, IPA" required>' +
+          '<div class="form-help">Akan otomatis di-uppercase. Dipakai di leger & statistik.</div>' +
+        '</div>' +
+        '<div class="form-group">' +
+          '<label class="form-label">Nomor Urut Rapor <span class="required">*</span></label>' +
+          '<input type="number" id="m-urutan" class="form-control" value="' + App.escapeHtml(String(mapel.nomor_urut_rapor || '')) + '" min="1" placeholder="Mis: 1" required>' +
+          '<div class="form-help">Menentukan urutan mapel di rapor. Bisa sama antar mapel.</div>' +
+        '</div>' +
+      '</div>' +
+      (isEdit ? '<input type="hidden" id="m-id" value="' + App.escapeHtml(mapel.id_mapel) + '">' : '');
+  }
+
+  function openCreateModal() {
+    const modal = App.showModal({
+      title: 'Tambah Mata Pelajaran Baru',
+      size: 'md',
+      body: buildFormHtml(null),
+      footer:
+        '<button class="btn btn-ghost" data-action="cancel">Batal</button>' +
+        '<button class="btn btn-primary" data-action="save">Simpan</button>'
+    });
+
+    modal.getFooter().querySelector('[data-action="cancel"]').addEventListener('click', modal.close);
+    modal.getFooter().querySelector('[data-action="save"]').addEventListener('click', function () {
+      submitForm(modal, null);
+    });
+
+    modal.getBody().querySelector('#m-nama').focus();
+  }
+
+  function openEditModal(mapel) {
+    const modal = App.showModal({
+      title: 'Edit Mapel: ' + mapel.nama_mapel,
+      size: 'md',
+      body: buildFormHtml(mapel),
+      footer:
+        '<button class="btn btn-ghost" data-action="cancel">Batal</button>' +
+        '<button class="btn btn-primary" data-action="save">Simpan Perubahan</button>'
+    });
+
+    modal.getFooter().querySelector('[data-action="cancel"]').addEventListener('click', modal.close);
+    modal.getFooter().querySelector('[data-action="save"]').addEventListener('click', function () {
+      submitForm(modal, mapel);
+    });
+  }
+
+  async function submitForm(modal, existingMapel) {
+    const b = modal.getBody();
+    const nama = b.querySelector('#m-nama').value.trim();
+    const singkatan = b.querySelector('#m-singkatan').value.trim();
+    const urutan = b.querySelector('#m-urutan').value.trim();
+
+    if (!nama) {
+      App.toast.error('Nama mata pelajaran wajib diisi');
+      b.querySelector('#m-nama').focus();
+      return;
+    }
+    if (!singkatan) {
+      App.toast.error('Singkatan wajib diisi');
+      b.querySelector('#m-singkatan').focus();
+      return;
+    }
+    if (!urutan || isNaN(Number(urutan)) || Number(urutan) < 1) {
+      App.toast.error('Nomor urut rapor wajib diisi (angka ≥ 1)');
+      b.querySelector('#m-urutan').focus();
+      return;
+    }
+
+    const payload = {
+      nama_mapel: nama,
+      singkatan: singkatan.toUpperCase(),
+      nomor_urut_rapor: Number(urutan)
+    };
+
+    const saveBtn = modal.getFooter().querySelector('[data-action="save"]');
+    const originalText = saveBtn.textContent;
+    saveBtn.disabled = true;
+    saveBtn.innerHTML = '<span class="loading"></span> Menyimpan...';
+
+    let res;
+    if (existingMapel) {
+      payload.id_mapel = existingMapel.id_mapel;
+      res = await App.apiCall('updateSubject', payload);
+    } else {
+      res = await App.apiCall('createSubject', payload);
+    }
+
+    saveBtn.disabled = false;
+    saveBtn.textContent = originalText;
+
+    if (res.success) {
+      App.toast.success(existingMapel ? 'Mapel diperbarui' : 'Mapel ditambahkan');
+      modal.close();
+      loadSubjects();
+    } else {
+      App.toast.error(res.message);
+    }
+  }
+
+  // ----------------------------------------------------------------
+  // DELETE & REACTIVATE
+  // ----------------------------------------------------------------
+  async function confirmDelete(mapel) {
+    const ok = await App.confirmDialog({
+      title: 'Hapus Mata Pelajaran',
+      message: 'Yakin menonaktifkan mapel "' + mapel.nama_mapel + '"? Mapping pembelajaran & TP terkait tidak akan terhapus.',
+      confirmText: 'Ya, Nonaktifkan',
+      type: 'danger'
+    });
+    if (!ok) return;
+
+    const res = await App.apiCall('deleteSubject', { id_mapel: mapel.id_mapel });
+    if (res.success) {
+      App.toast.success('Mapel dinonaktifkan');
+      loadSubjects();
+    } else {
+      App.toast.error(res.message);
+    }
+  }
+
+  async function confirmReactivate(mapel) {
+    const ok = await App.confirmDialog({
+      title: 'Aktifkan Kembali',
+      message: 'Aktifkan kembali mapel "' + mapel.nama_mapel + '"?',
+      confirmText: 'Ya, Aktifkan',
+      type: 'info'
+    });
+    if (!ok) return;
+
+    const res = await App.apiCall('updateSubject', {
+      id_mapel: mapel.id_mapel,
+      aktif: 'TRUE'
+    });
+    if (res.success) {
+      App.toast.success('Mapel diaktifkan kembali');
+      loadSubjects();
+    } else {
+      App.toast.error(res.message);
+    }
+  }
+
+  // ----------------------------------------------------------------
+  // INIT
+  // ----------------------------------------------------------------
+  window.initMasterMapelPage = async function () {
+    const searchInput = document.getElementById('mapel-search');
+    const inactiveCheckbox = document.getElementById('mapel-show-inactive');
+    const addBtn = document.getElementById('btn-add-mapel');
+
+    searchInput.addEventListener('input', App.debounce(function () {
+      currentFilter.search = searchInput.value;
+      renderTable();
+    }, 250));
+
+    inactiveCheckbox.addEventListener('change', function () {
+      currentFilter.includeInactive = inactiveCheckbox.checked;
+      loadSubjects();
+    });
+
+    addBtn.addEventListener('click', openCreateModal);
+
+    await loadSubjects();
+  };
+})();
+</script>

@@ -1,0 +1,297 @@
+<!-- ============================================================ -->
+<!-- pages/mapping-kokurikuler.html                                -->
+<!-- Mapping Koordinator Kokurikuler per Tahun Ajaran              -->
+<!-- ============================================================ -->
+<div data-init="initMappingKokurikulerPage">
+  <div class="page-header">
+    <div>
+      <h2>Mapping Koordinator Kokurikuler</h2>
+      <div class="subtitle">Tugaskan guru sebagai koordinator kegiatan kokurikuler (P5) per tahun ajaran</div>
+    </div>
+    <div class="header-actions">
+      <button class="btn btn-primary" id="btn-add-koordinator">+ Tugaskan Koordinator</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-body">
+      <div class="d-flex gap-2 flex-wrap align-center mb-3">
+        <select id="kokurikuler-filter-ta" class="form-control" style="max-width:280px;">
+          <option value="">Memuat Tahun Ajaran...</option>
+        </select>
+        <span class="text-sm text-muted flex-1" style="text-align:right;">
+          Total: <b id="koordinator-count">0</b>
+        </span>
+      </div>
+
+      <div id="koordinator-loading" class="text-center" style="padding:40px;">
+        <div class="loading loading-dark" style="width:24px;height:24px;border-width:2px;"></div>
+      </div>
+
+      <div id="koordinator-table-wrap" class="table-wrapper" style="display:none;">
+        <table class="table">
+          <thead>
+            <tr>
+              <th style="width:50px;">No</th>
+              <th>Nama Guru</th>
+              <th>Tahun Ajaran</th>
+              <th style="width:120px;" class="text-center">Aksi</th>
+            </tr>
+          </thead>
+          <tbody id="koordinator-tbody"></tbody>
+        </table>
+      </div>
+
+      <div id="koordinator-empty" style="display:none;" class="table-empty">
+        Belum ada koordinator kokurikuler untuk tahun ajaran ini.
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ==================================================================
+MAPPING KOORDINATOR KOKURIKULER PAGE
+================================================================== */
+(function () {
+  'use strict';
+
+  let allKoordinator = [];
+  let allTeachers = [];
+  let allTA = [];
+  let currentFilter = { id_tahun_ajaran: '' };
+
+  // ----------------------------------------------------------------
+  // LOAD REFERENCES
+  // ----------------------------------------------------------------
+  async function loadReferences() {
+    const [resTA, resGuru] = await Promise.all([
+      App.apiCall('getAcademicYears', {}),
+      App.apiCall('getTeachers', { includeInactive: false })
+    ]);
+    if (resTA.success) allTA = resTA.data || [];
+    if (resGuru.success) allTeachers = resGuru.data || [];
+    populateTADropdown();
+  }
+
+  function populateTADropdown() {
+    const sel = document.getElementById('kokurikuler-filter-ta');
+    sel.innerHTML = '<option value="">Semua Tahun Ajaran</option>';
+    
+    // Cari TA aktif untuk default
+    let activeTA = allTA.find(function (t) { return String(t.aktif).toUpperCase() === 'TRUE'; });
+    
+    allTA.forEach(function (t) {
+      const opt = document.createElement('option');
+      opt.value = t.id_tahun_ajaran;
+      opt.textContent = t.tahun_ajaran + ' - ' + t.semester + 
+        (String(t.aktif).toUpperCase() === 'TRUE' ? ' (Aktif)' : '');
+      sel.appendChild(opt);
+    });
+    
+    if (activeTA) {
+      sel.value = activeTA.id_tahun_ajaran;
+      currentFilter.id_tahun_ajaran = activeTA.id_tahun_ajaran;
+    }
+  }
+
+  // ----------------------------------------------------------------
+  // LOAD DATA
+  // ----------------------------------------------------------------
+  async function loadData() {
+    const elLoading = document.getElementById('koordinator-loading');
+    const elTable = document.getElementById('koordinator-table-wrap');
+    const elEmpty = document.getElementById('koordinator-empty');
+    
+    elLoading.style.display = 'block';
+    elTable.style.display = 'none';
+    elEmpty.style.display = 'none';
+
+    const payload = {};
+    if (currentFilter.id_tahun_ajaran) {
+      payload.id_tahun_ajaran = currentFilter.id_tahun_ajaran;
+    }
+
+    const res = await App.apiCall('getKoordinatorKokurikuler', payload);
+    elLoading.style.display = 'none';
+
+    if (!res.success) {
+      App.toast.error('Gagal memuat koordinator: ' + res.message);
+      elEmpty.style.display = 'block';
+      return;
+    }
+
+    allKoordinator = res.data || [];
+    renderTable();
+  }
+
+  function renderTable() {
+    const elTbody = document.getElementById('koordinator-tbody');
+    const elTable = document.getElementById('koordinator-table-wrap');
+    const elEmpty = document.getElementById('koordinator-empty');
+    const elCount = document.getElementById('koordinator-count');
+
+    elCount.textContent = allKoordinator.length;
+
+    if (allKoordinator.length === 0) {
+      elTable.style.display = 'none';
+      elEmpty.style.display = 'block';
+      return;
+    }
+
+    let html = '';
+    allKoordinator.forEach(function (k, idx) {
+      html += '<tr>' +
+        '<td class="text-center">' + (idx + 1) + '</td>' +
+        '<td><b>' + App.escapeHtml(k.nama_guru || '-') + '</b></td>' +
+        '<td>' + App.escapeHtml(k.tahun_ajaran || '-') + '</td>' +
+        '<td class="text-center">' +
+          '<button class="btn btn-danger btn-sm" data-action="remove" data-id="' + k.id_koordinator + '">Hapus</button>' +
+        '</td>' +
+        '</tr>';
+    });
+
+    elTbody.innerHTML = html;
+    elTable.style.display = 'block';
+    elEmpty.style.display = 'none';
+
+    App.qsa('[data-action]', elTbody).forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        const action = btn.getAttribute('data-action');
+        const id = btn.getAttribute('data-id');
+        const koord = allKoordinator.find(function (k) { return k.id_koordinator === id; });
+        if (!koord) return;
+        if (action === 'remove') confirmRemove(koord);
+      });
+    });
+  }
+
+  // ----------------------------------------------------------------
+  // ACTIONS
+  // ----------------------------------------------------------------
+  async function confirmRemove(koord) {
+    const ok = await App.confirmDialog({
+      title: 'Hapus Koordinator',
+      message: 'Yakin menghapus "' + koord.nama_guru + '" sebagai koordinator kokurikuler di ' + koord.tahun_ajaran + '?',
+      confirmText: 'Ya, Hapus',
+      type: 'danger'
+    });
+    if (!ok) return;
+
+    const res = await App.apiCall('removeKoordinatorKokurikuler', { 
+      id_koordinator: koord.id_koordinator 
+    });
+    if (res.success) {
+      App.toast.success('Koordinator dihapus');
+      loadData();
+    } else {
+      App.toast.error(res.message);
+    }
+  }
+
+  // ----------------------------------------------------------------
+  // MODAL: ASSIGN KOORDINATOR
+  // ----------------------------------------------------------------
+  function openAssignModal() {
+    const taOptions = allTA.map(function (t) {
+      const isActive = String(t.aktif).toUpperCase() === 'TRUE';
+      return '<option value="' + t.id_tahun_ajaran + '"' + 
+        (t.id_tahun_ajaran === currentFilter.id_tahun_ajaran ? ' selected' : '') + 
+        '>' + t.tahun_ajaran + ' - ' + t.semester + (isActive ? ' (Aktif)' : '') + '</option>';
+    }).join('');
+
+    const guruOptions = allTeachers
+      .slice()
+      .sort(function (a, b) { return a.nama.localeCompare(b.nama); })
+      .map(function (g) {
+        const nama = [g.gelar_depan, g.nama, g.gelar_belakang].filter(Boolean).join(' ').trim();
+        return '<option value="' + g.id_guru + '">' + App.escapeHtml(nama) + '</option>';
+      }).join('');
+
+    const bodyHtml = '' +
+      '<div class="form-group">' +
+        '<label class="form-label">Tahun Ajaran <span class="required">*</span></label>' +
+        '<select id="k-ta" class="form-control">' + taOptions + '</select>' +
+      '</div>' +
+      '<div class="form-group">' +
+        '<label class="form-label">Guru <span class="required">*</span></label>' +
+        '<select id="k-guru" class="form-control">' +
+          '<option value="">- Pilih Guru -</option>' +
+          guruOptions +
+        '</select>' +
+      '</div>' +
+      '<div class="form-help mt-2" style="padding:8px; background:#e3f2fd; border-radius:4px;">' +
+        '💡 Satu guru hanya bisa menjadi koordinator <b>satu kali per tahun ajaran</b>.' +
+      '</div>';
+
+    const modal = App.showModal({
+      title: 'Tugaskan Koordinator Kokurikuler',
+      size: 'md',
+      body: bodyHtml,
+      footer:
+        '<button class="btn btn-ghost" data-action="cancel">Batal</button>' +
+        '<button class="btn btn-primary" data-action="save">Tugaskan</button>'
+    });
+
+    modal.getFooter().querySelector('[data-action="cancel"]').addEventListener('click', modal.close);
+    modal.getFooter().querySelector('[data-action="save"]').addEventListener('click', function () {
+      submitAssign(modal);
+    });
+  }
+
+  async function submitAssign(modal) {
+    const b = modal.getBody();
+    const idTA = b.querySelector('#k-ta').value;
+    const idGuru = b.querySelector('#k-guru').value;
+
+    if (!idTA) {
+      App.toast.error('Tahun ajaran wajib dipilih');
+      return;
+    }
+    if (!idGuru) {
+      App.toast.error('Guru wajib dipilih');
+      return;
+    }
+
+    const saveBtn = modal.getFooter().querySelector('[data-action="save"]');
+    const originalText = saveBtn.textContent;
+    saveBtn.disabled = true;
+    saveBtn.innerHTML = '<span class="loading"></span> Menyimpan...';
+
+    const res = await App.apiCall('assignKoordinatorKokurikuler', {
+      id_tahun_ajaran: idTA,
+      id_guru: idGuru
+    });
+
+    saveBtn.disabled = false;
+    saveBtn.textContent = originalText;
+
+    if (res.success) {
+      App.toast.success('Koordinator ditugaskan');
+      modal.close();
+      // Update filter ke TA yang baru di-assign agar user langsung lihat hasilnya
+      currentFilter.id_tahun_ajaran = idTA;
+      document.getElementById('kokurikuler-filter-ta').value = idTA;
+      loadData();
+    } else {
+      App.toast.error(res.message);
+    }
+  }
+
+  // ----------------------------------------------------------------
+  // INIT
+  // ----------------------------------------------------------------
+  window.initMappingKokurikulerPage = async function () {
+    await loadReferences();
+
+    document.getElementById('kokurikuler-filter-ta').addEventListener('change', function (e) {
+      currentFilter.id_tahun_ajaran = e.target.value;
+      loadData();
+    });
+
+    document.getElementById('btn-add-koordinator').addEventListener('click', openAssignModal);
+
+    await loadData();
+  };
+})();
+</script>

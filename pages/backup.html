@@ -1,0 +1,211 @@
+<!-- ============================================================ -->
+<!-- pages/backup.html                                             -->
+<!-- ============================================================ -->
+<div data-init="initBackupPage">
+  <div class="page-header">
+    <div>
+      <h2>Backup Data</h2>
+      <div class="subtitle">Salinan manual seluruh database (Master, Transaksi, Arsip) ke Google Drive</div>
+    </div>
+    <div class="header-actions">
+      <button class="btn btn-primary" id="btn-backup-now">
+        <span class="loading d-none" id="load-backup"></span>
+        🔄 Backup Sekarang
+      </button>
+    </div>
+  </div>
+
+  <!-- INFO BACKUP -->
+  <div class="card">
+    <div class="card-body">
+      <div class="d-flex gap-4 flex-wrap align-center">
+        <div>
+          <div class="text-sm text-muted">Backup Terakhir</div>
+          <div class="text-lg text-bold" id="info-last-backup">-</div>
+        </div>
+        <div>
+          <div class="text-sm text-muted">Total Riwayat</div>
+          <div class="text-lg text-bold" id="info-total-backup">0</div>
+        </div>
+        <div class="flex-1"></div>
+        <div class="text-sm text-muted" style="max-width: 400px; text-align: right;">
+          💡 Backup menyalin 3 spreadsheet ke folder <code>Backup</code> di Google Drive E-Rapor. File tidak disimpan permanen di sistem, hanya di Drive Anda.
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- RIWAYAT BACKUP -->
+  <div class="card">
+    <div class="card-header">
+      <h3>Riwayat Backup</h3>
+    </div>
+    <div class="card-body">
+      <div id="backup-loading" class="text-center" style="padding:40px;">
+        <div class="loading loading-dark" style="width:24px;height:24px;border-width:2px;"></div>
+      </div>
+      <div id="backup-table-wrap" class="table-wrapper" style="display:none;">
+        <table class="table">
+          <thead>
+            <tr>
+              <th style="width:50px;">No</th>
+              <th style="width:160px;">Tanggal & Waktu</th>
+              <th>Nama File Backup</th>
+              <th>Keterangan</th>
+            </tr>
+          </thead>
+          <tbody id="backup-tbody"></tbody>
+        </table>
+      </div>
+      <div id="backup-empty" style="display:none;" class="table-empty">
+        Belum ada riwayat backup.
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ==================================================================
+BACKUP DATA PAGE
+- Admin only
+- Trigger manual backup (createBackup)
+- View history (getBackupHistory)
+- Show download links immediately after backup
+================================================================== */
+(function () {
+  'use strict';
+
+  let allHistory = [];
+
+  // ----------------------------------------------------------------
+  // INIT
+  // ----------------------------------------------------------------
+  window.initBackupPage = async function () {
+    bindEvents();
+    await loadHistory();
+  };
+
+  function bindEvents() {
+    document.getElementById('btn-backup-now').addEventListener('click', doBackup);
+  }
+
+  // ----------------------------------------------------------------
+  // LOAD HISTORY
+  // ----------------------------------------------------------------
+  async function loadHistory() {
+    const elLoading = document.getElementById('backup-loading');
+    const elTable = document.getElementById('backup-table-wrap');
+    const elEmpty = document.getElementById('backup-empty');
+
+    elLoading.style.display = 'block';
+    elTable.style.display = 'none';
+    elEmpty.style.display = 'none';
+
+    const res = await App.apiCall('getBackupHistory', {});
+    elLoading.style.display = 'none';
+
+    if (!res.success) {
+      App.toast.error('Gagal memuat riwayat: ' + res.message);
+      elEmpty.style.display = 'block';
+      return;
+    }
+
+    allHistory = res.data || [];
+    renderInfo();
+    renderTable();
+  }
+
+  function renderInfo() {
+    const elLast = document.getElementById('info-last-backup');
+    const elTotal = document.getElementById('info-total-backup');
+    
+    elTotal.textContent = allHistory.length;
+    if (allHistory.length > 0) {
+      elLast.textContent = App.formatDateTime(allHistory[0].tanggal_backup);
+    } else {
+      elLast.textContent = 'Belum pernah';
+    }
+  }
+
+  function renderTable() {
+    const elTbody = document.getElementById('backup-tbody');
+    const elTable = document.getElementById('backup-table-wrap');
+    const elEmpty = document.getElementById('backup-empty');
+
+    if (allHistory.length === 0) {
+      elTable.style.display = 'none';
+      elEmpty.style.display = 'block';
+      return;
+    }
+
+    let html = '';
+    allHistory.forEach(function (b, idx) {
+      html += '<tr>' +
+        '<td class="text-center">' + (idx + 1) + '</td>' +
+        '<td>' + App.escapeHtml(App.formatDateTime(b.tanggal_backup)) + '</td>' +
+        '<td style="font-size:0.82rem; word-break:break-all;">' + App.escapeHtml(b.nama_file_backup) + '</td>' +
+        '<td class="text-sm text-muted">' + App.escapeHtml(b.keterangan || '-') + '</td>' +
+        '</tr>';
+    });
+
+    elTbody.innerHTML = html;
+    elTable.style.display = 'block';
+    elEmpty.style.display = 'none';
+  }
+
+  // ----------------------------------------------------------------
+  // DO BACKUP
+  // ----------------------------------------------------------------
+  async function doBackup() {
+    const ok = await App.confirmDialog({
+      title: 'Konfirmasi Backup',
+      message: 'Proses backup akan menyalin 3 spreadsheet ke Google Drive. Ini bisa memakan waktu 10-30 detik. Lanjutkan?',
+      confirmText: 'Ya, Backup Sekarang',
+      type: 'info'
+    });
+    if (!ok) return;
+
+    const btn = document.getElementById('btn-backup-now');
+    const loader = document.getElementById('load-backup');
+    btn.disabled = true;
+    loader.classList.remove('d-none');
+
+    // Gunakan loading overlay penuh karena proses cukup lama
+    App.showLoading();
+
+    const res = await App.apiCall('createBackup', { keterangan: 'Manual backup via UI' });
+    
+    App.hideLoading();
+    btn.disabled = false;
+    loader.classList.add('d-none');
+
+    if (res.success && res.data) {
+      App.toast.success('Backup berhasil dibuat (' + (res.data.files ? res.data.files.length : 0) + ' file)');
+      
+      // Tampilkan modal berisi link download file backup
+      if (res.data.files && res.data.files.length > 0) {
+        let html = '<p class="mb-2">File backup telah dibuat di Google Drive. Klik link di bawah untuk membuka/mengunduh:</p><ul style="margin:0; padding-left:20px; font-size:0.9rem;">';
+        res.data.files.forEach(function (f) {
+          html += '<li class="mb-1"><a href="' + f.url + '" target="_blank" style="color:var(--color-primary); font-weight:500;">' + App.escapeHtml(f.name) + '</a></li>';
+        });
+        html += '</ul>';
+        
+        const modal = App.showModal({
+          title: 'Backup Berhasil',
+          size: 'md',
+          body: html,
+          footer: '<button class="btn btn-primary" data-action="close">Tutup</button>'
+        });
+        modal.getFooter().querySelector('[data-action="close"]').addEventListener('click', function (e) {
+          e.target.closest('.modal-overlay').querySelector('.modal-close').click();
+        });
+      }
+
+      await loadHistory();
+    } else {
+      App.toast.error(res.message || 'Gagal melakukan backup');
+    }
+  }
+
+})();
+</script>

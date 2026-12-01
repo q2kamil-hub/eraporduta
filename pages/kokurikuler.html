@@ -1,0 +1,900 @@
+<!-- ============================================================ -->
+<!-- pages/kokurikuler.html                                        -->
+<!-- ============================================================ -->
+<div data-init="initKokurikulerPage">
+  <div class="page-header">
+    <div>
+      <h2>Kokurikuler (P5)</h2>
+      <div class="subtitle">Kelola master kegiatan, mapping koordinator, dan input nilai peserta</div>
+    </div>
+    <div class="header-actions">
+      <button class="btn btn-primary" id="btn-add-kegiatan">+ Tambah Kegiatan</button>
+    </div>
+  </div>
+
+  <!-- WRAPPER BARU -->
+  <div id="kokurikuler-content">
+
+  <!-- MASTER KEGIATAN (ADMIN ONLY) -->
+  <div class="card" id="card-master" style="display:none;">
+    <div class="card-header">
+      <h3>Master Kegiatan Kokurikuler</h3>
+    </div>
+    <div class="card-body">
+      <div class="d-flex gap-2 align-center mb-2">
+        <label class="form-check" style="margin:0;">
+          <input type="checkbox" id="master-show-inactive">
+          <span class="text-sm">Tampilkan nonaktif</span>
+        </label>
+        <span class="text-sm text-muted flex-1" style="text-align:right;">
+          Total: <b id="master-count">0</b>
+        </span>
+      </div>
+      <div id="master-loading" class="text-center" style="padding:20px;">
+        <div class="loading loading-dark" style="width:20px;height:20px;border-width:2px;"></div>
+      </div>
+      <div id="master-table-wrap" class="table-wrapper" style="display:none;">
+        <table class="table table-compact">
+          <thead>
+            <tr>
+              <th style="width:40px;">No</th>
+              <th>Tema</th>
+              <th>Nama Kegiatan</th>
+              <th style="width:80px;">Fase</th>
+              <th style="width:100px;">Status</th>
+              <th style="width:180px;" class="text-center">Aksi</th>
+            </tr>
+          </thead>
+          <tbody id="master-tbody"></tbody>
+        </table>
+      </div>
+      <div id="master-empty" style="display:none;" class="table-empty">Belum ada kegiatan kokurikuler.</div>
+    </div>
+  </div>
+
+  <!-- INPUT NILAI KOKURIKULER -->
+  <div class="card">
+    <div class="card-body">
+      <div class="form-row-3">
+        <div class="form-group" id="wrap-filter-ta" style="display:none;">
+          <label class="form-label">Tahun Ajaran</label>
+          <select id="kok-filter-ta" class="form-control">
+            <option value="">Memuat...</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Kegiatan <span class="required">*</span></label>
+          <select id="kok-filter-kegiatan" class="form-control">
+            <option value="">Memuat...</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Kelas <span class="required">*</span></label>
+          <select id="kok-filter-kelas" class="form-control">
+            <option value="">Memuat...</option>
+          </select>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- INFO KEGIATAN -->
+  <div class="card" id="card-info" style="display:none;">
+    <div class="card-body">
+      <div class="d-flex gap-4 flex-wrap">
+        <div>
+          <div class="text-sm text-muted">Tema</div>
+          <div class="text-lg text-bold" id="info-tema">-</div>
+        </div>
+        <div>
+          <div class="text-sm text-muted">Kegiatan</div>
+          <div class="text-lg text-bold" id="info-kegiatan">-</div>
+        </div>
+        <div>
+          <div class="text-sm text-muted">Kelas</div>
+          <div class="text-lg text-bold" id="info-kelas">-</div>
+        </div>
+        <div>
+          <div class="text-sm text-muted">Tahun Ajaran</div>
+          <div class="text-lg text-bold" id="info-ta">-</div>
+        </div>
+        <div>
+          <div class="text-sm text-muted">Jumlah Peserta</div>
+          <div class="text-lg text-bold" id="info-jml">-</div>
+        </div>
+        <div>
+          <div class="text-sm text-muted">Sudah Dinilai</div>
+          <div class="text-lg text-bold" id="info-dinilai">-</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- TABEL NILAI KOKURIKULER -->
+  <div class="card" id="card-table" style="display:none;">
+    <div class="card-header">
+      <h3>Nilai Peserta Kokurikuler</h3>
+      <div class="card-actions">
+        <button class="btn btn-primary btn-sm" id="btn-save-nilai">
+          <span class="loading d-none" id="load-save-nilai"></span>
+          💾 Simpan Nilai
+        </button>
+        <button class="btn btn-ghost btn-sm" id="btn-preview">
+          👁 Preview
+        </button>
+      </div>
+    </div>
+    <div class="card-body">
+      <div class="form-help mb-3" style="padding:8px; background:#e3f2fd; border-radius:4px;">
+        💡 Predikat: <b>SB</b> (Sangat Baik), <b>B</b> (Baik), <b>C</b> (Cukup), <b>PB</b> (Perlu Bimbingan). Deskripsi opsional.
+      </div>
+      <div id="kok-loading" class="text-center" style="padding:40px;">
+        <div class="loading loading-dark" style="width:24px;height:24px;border-width:2px;"></div>
+      </div>
+      <div id="kok-table-wrap" class="table-wrapper" style="display:none;">
+        <table class="table">
+          <thead>
+            <tr>
+              <th style="width:40px;">No</th>
+              <th>Nama Siswa</th>
+              <th style="width:110px;" class="text-center">Predikat</th>
+              <th>Deskripsi</th>
+            </tr>
+          </thead>
+          <tbody id="kok-tbody"></tbody>
+        </table>
+      </div>
+      <div id="kok-empty" style="display:none;" class="table-empty">
+        Tidak ada siswa aktif di kelas ini.
+      </div>
+    </div>
+  </div>
+
+  <!-- EMPTY STATE -->
+  <div class="card" id="card-empty-state" style="display:none;">
+    <div class="card-body text-center" style="padding:40px;">
+      <p class="text-muted mb-2">Belum ada kegiatan kokurikuler yang dapat Anda kelola.</p>
+      <p class="text-sm text-muted">Koordinator kokurikuler hanya dapat mengelola kegiatan di TA yang ditugaskan.</p>
+    </div>
+  </div>
+  </div>
+  <!-- AKHIR WRAPPER -->
+</div>
+
+<script>
+/* ==================================================================
+KOKURIKULER PAGE
+- Admin: CRUD master kegiatan + input nilai semua kegiatan
+- Koordinator: input nilai kegiatan di TA yang dikoordinasikan
+- Pola sama dengan ekskul.html
+================================================================== */
+(function () {
+  'use strict';
+
+  const VALID_PREDIKAT = ['SB', 'B', 'C', 'PB'];
+  const PREDIKAT_LABEL = { SB: 'Sangat Baik', B: 'Baik', C: 'Cukup', PB: 'Perlu Bimbingan' };
+
+  let allActivities = [];
+  let allClasses = [];
+  let allTA = [];
+  let myCoordination = []; // untuk koordinator: [{id_kokurikuler, nama_kegiatan}]
+  let currentKegiatan = null;
+  let currentKelas = null;
+  let currentTA = null;
+  let nilaiData = null;
+  let isAdmin = false;
+  let isKoordinator = false;
+  let masterIncludeInactive = false;
+
+  // Local state untuk track perubahan
+  let localNilai = {};
+  let dirtyNilai = {};
+
+  // ----------------------------------------------------------------
+  // INIT
+  // ----------------------------------------------------------------
+  window.initKokurikulerPage = async function () {
+    // Cek apakah user masih koordinator kokurikuler di TA aktif
+    const roles = App.session.getRoles();
+    const adminCheck = roles.indexOf('admin') !== -1;
+    
+    if (!adminCheck) {
+      // Guru: cek real-time apakah masih terdaftar sebagai koordinator
+      const activeTA = await App.apiCall('getActiveSemester', {});
+      if (activeTA.success && activeTA.data) {
+        const koordinatorCheck = await App.apiCall('getKoordinatorKokurikuler', {
+          id_tahun_ajaran: activeTA.data.id_tahun_ajaran
+        });
+        
+        if (koordinatorCheck.success) {
+          const isKoordinatorReal = (koordinatorCheck.data || []).some(function (k) {
+            return k.id_guru === App.session.getUser().id_guru;
+          });
+          
+          if (!isKoordinatorReal) {
+            // User bukan koordinator → tampilkan pesan dan hide tombol aksi
+            document.getElementById('kokurikuler-content').innerHTML = 
+              '<div class="card"><div class="card-body text-center" style="padding:60px 20px;">' +
+              '<div class="modal-icon modal-icon-warning" style="margin-bottom:16px;">' +
+              '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="64" height="64">' +
+              '<circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/>' +
+              '<line x1="12" y1="16" x2="12.01" y2="16"/></svg>' +
+              '</div>' +
+              '<h3 style="margin-bottom:8px;">Anda Tidak Ditugaskan sebagai Koordinator</h3>' +
+              '<p class="text-muted mb-3">Anda tidak terdaftar sebagai koordinator kokurikuler di tahun ajaran <b>' + 
+              App.escapeHtml(activeTA.data.tahun_ajaran + ' ' + activeTA.data.semester) + 
+              '</b>.</p>' +
+              '<p class="text-sm text-muted">Hubungi administrator untuk penugasan.</p>' +
+              '</div></div>';
+            
+            // Sembunyikan tombol-tombol aksi di header
+            const headerActions = document.querySelector('.header-actions');
+            if (headerActions) headerActions.style.display = 'none';
+            
+            return; // Stop init, jangan load data
+          }
+        }
+      }
+    }
+    
+    // User adalah admin atau masih koordinator → lanjut load data normal
+    isAdmin = adminCheck;
+    isKoordinator = App.session.hasRole('guru_mapel') || App.session.hasRole('wali_kelas');
+    bindEvents();
+    await loadReferences();
+    await initDefaultSelection();
+  };
+
+  function bindEvents() {
+    document.getElementById('kok-filter-ta').addEventListener('change', onTaChange);
+    document.getElementById('kok-filter-kegiatan').addEventListener('change', onKegiatanChange);
+    document.getElementById('kok-filter-kelas').addEventListener('change', onKelasChange);
+    document.getElementById('btn-save-nilai').addEventListener('click', saveAll);
+    document.getElementById('btn-preview').addEventListener('click', openPreviewModal);
+    document.getElementById('btn-add-kegiatan').addEventListener('click', openCreateModal);
+
+    const masterInactiveCb = document.getElementById('master-show-inactive');
+    if (masterInactiveCb) {
+      masterInactiveCb.addEventListener('change', function () {
+        masterIncludeInactive = masterInactiveCb.checked;
+        reloadMasterKegiatan();
+      });
+    }
+  }
+
+  // ----------------------------------------------------------------
+  // LOAD REFERENCES
+  // ----------------------------------------------------------------
+  async function loadReferences() {
+    const [resTA, resKelas] = await Promise.all([
+      App.apiCall('getAcademicYears', {}),
+      App.apiCall('getClasses', { includeInactive: false })
+    ]);
+
+    if (resTA.success) allTA = resTA.data || [];
+    if (resKelas.success) allClasses = resKelas.data || [];
+
+    populateTADropdown();
+    populateKelasDropdown();
+
+    // Load master kegiatan
+    if (isAdmin) {
+      document.getElementById('card-master').style.display = 'block';
+      await reloadMasterKegiatan();
+    } else if (isKoordinator) {
+      // Koordinator: load kegiatan aktif untuk populate dropdown
+      const resKok = await App.apiCall('getActivities', { includeInactive: false });
+      if (resKok.success) {
+        allActivities = resKok.data || [];
+      }
+    }
+
+    // Load coordination untuk koordinator
+    if (isKoordinator && !isAdmin) {
+      const resCoord = await App.apiCall('getKoordinatorKokurikuler', {});
+      if (resCoord.success) {
+        myCoordination = resCoord.data || [];
+        const activeTA = allTA.find(function (t) { return String(t.aktif).toUpperCase() === 'TRUE'; });
+        if (activeTA) {
+          myCoordination = myCoordination.filter(function (c) {
+            return String(c.id_tahun_ajaran) === String(activeTA.id_tahun_ajaran);
+          });
+        }
+      }
+    }
+
+    populateKegiatanDropdown();
+
+    // Update status isKoordinator berdasarkan myCoordination yang sebenarnya
+    if (!isAdmin) {
+      isKoordinator = myCoordination.length > 0;
+    }
+  }
+
+  async function reloadMasterKegiatan() {
+    const resKok = await App.apiCall('getActivities', {
+      includeInactive: masterIncludeInactive
+    });
+    if (resKok.success) {
+      allActivities = resKok.data || [];
+      renderMasterTable();
+    }
+  }
+
+  function populateTADropdown() {
+    if (!isAdmin) return;
+    const sel = document.getElementById('kok-filter-ta');
+    document.getElementById('wrap-filter-ta').style.display = 'block';
+    sel.innerHTML = '';
+    let activeTa = null;
+    allTA.forEach(function (t) {
+      const isActive = String(t.aktif).toUpperCase() === 'TRUE';
+      if (isActive) activeTa = t;
+      const opt = document.createElement('option');
+      opt.value = t.id_tahun_ajaran;
+      opt.textContent = t.tahun_ajaran + ' - ' + t.semester + (isActive ? ' (Aktif)' : '');
+      sel.appendChild(opt);
+    });
+    if (activeTa) sel.value = activeTa.id_tahun_ajaran;
+  }
+
+  function populateKelasDropdown() {
+    const sel = document.getElementById('kok-filter-kelas');
+    sel.innerHTML = '<option value="">- Pilih Kelas -</option>';
+    allClasses.forEach(function (k) {
+      const opt = document.createElement('option');
+      opt.value = k.id_kelas;
+      opt.textContent = k.nama_kelas;
+      sel.appendChild(opt);
+    });
+  }
+
+  function populateKegiatanDropdown() {
+    const sel = document.getElementById('kok-filter-kegiatan');
+    sel.innerHTML = '<option value="">- Pilih Kegiatan -</option>';
+
+    let list = allActivities;
+    // Koordinator: bisa akses SEMUA kegiatan di TA aktif (tidak dibatasi per kegiatan)
+    // Cukup pastikan minimal ada 1 baris di myCoordination untuk TA aktif.
+    if (isKoordinator && !isAdmin) {
+      if (myCoordination.length === 0) {
+        // Belum di-assign sebagai koordinator di TA aktif → kosong
+        list = [];
+      }
+      // Kalau ada baris di myCoordination, boleh akses semua kegiatan (tidak filter per id_kokurikuler)
+    }
+
+    list.forEach(function (a) {
+      const opt = document.createElement('option');
+      opt.value = a.id_kokurikuler;
+      opt.textContent = a.nama_kegiatan + ' (' + a.tema + ')';
+      sel.appendChild(opt);
+    });
+
+    // Jika hanya 1 kegiatan (koordinator), auto-select
+    if (list.length === 1) {
+      sel.value = list[0].id_kokurikuler;
+      onKegiatanChange();
+    }
+
+    // Jika koordinator tidak punya coordination
+    if (!isAdmin && list.length === 0) {
+      const emptyEl = document.getElementById('card-empty-state');
+      emptyEl.innerHTML =
+        '<div class="card-body text-center" style="padding:40px;">' +
+        '<p class="text-warning text-bold mb-2">⚠ Anda belum di-assign sebagai koordinator kokurikuler di TA aktif.</p>' +
+        '<p class="text-sm text-muted">Hubungi Admin untuk menugaskan Anda sebagai koordinator di menu <b>Mapping Koordinator Kokurikuler</b>.</p>' +
+        '</div>';
+      emptyEl.style.display = 'block';
+    }
+  }
+
+  async function initDefaultSelection() {
+    if (isAdmin) {
+      const taSel = document.getElementById('kok-filter-ta');
+      if (taSel.value) {
+        currentTA = allTA.find(function (t) { return t.id_tahun_ajaran === taSel.value; });
+      }
+    } else {
+      currentTA = allTA.find(function (t) { return String(t.aktif).toUpperCase() === 'TRUE'; });
+    }
+  }
+
+  function onTaChange() {
+    const taSel = document.getElementById('kok-filter-ta');
+    currentTA = allTA.find(function (t) { return t.id_tahun_ajaran === taSel.value; });
+    document.getElementById('kok-filter-kegiatan').value = '';
+    document.getElementById('kok-filter-kelas').value = '';
+    document.getElementById('card-info').style.display = 'none';
+    document.getElementById('card-table').style.display = 'none';
+  }
+
+  function onKegiatanChange() {
+    const idKegiatan = document.getElementById('kok-filter-kegiatan').value;
+    if (!idKegiatan) {
+      document.getElementById('card-info').style.display = 'none';
+      document.getElementById('card-table').style.display = 'none';
+      return;
+    }
+    currentKegiatan = allActivities.find(function (a) { return a.id_kokurikuler === idKegiatan; });
+    document.getElementById('kok-filter-kelas').value = '';
+    document.getElementById('card-info').style.display = 'none';
+    document.getElementById('card-table').style.display = 'none';
+  }
+
+  function onKelasChange() {
+    const idKelas = document.getElementById('kok-filter-kelas').value;
+    if (!idKelas || !currentKegiatan) {
+      document.getElementById('card-info').style.display = 'none';
+      document.getElementById('card-table').style.display = 'none';
+      return;
+    }
+    currentKelas = allClasses.find(function (k) { return k.id_kelas === idKelas; });
+    loadNilai();
+  }
+
+  // ----------------------------------------------------------------
+  // MASTER KEGIATAN (ADMIN)
+  // ----------------------------------------------------------------
+  function renderMasterTable() {
+    const elTbody = document.getElementById('master-tbody');
+    const elTable = document.getElementById('master-table-wrap');
+    const elEmpty = document.getElementById('master-empty');
+    const elLoading = document.getElementById('master-loading');
+    const elCount = document.getElementById('master-count');
+
+    elLoading.style.display = 'none';
+
+    if (allActivities.length === 0) {
+      elTable.style.display = 'none';
+      elEmpty.style.display = 'block';
+      if (elCount) elCount.textContent = '0';
+      return;
+    }
+
+    if (elCount) elCount.textContent = allActivities.length;
+
+    let html = '';
+    allActivities.forEach(function (a, idx) {
+      const isActive = String(a.aktif).toUpperCase() === 'TRUE';
+      const statusBadge = isActive
+        ? '<span class="badge badge-success">Aktif</span>'
+        : '<span class="badge badge-danger">Nonaktif</span>';
+
+      html += '<tr>' +
+        '<td class="text-center">' + (idx + 1) + '</td>' +
+        '<td>' + App.escapeHtml(a.tema || '-') + '</td>' +
+        '<td><b>' + App.escapeHtml(a.nama_kegiatan) + '</b></td>' +
+        '<td class="text-center">' + App.escapeHtml(a.fase || '-') + '</td>' +
+        '<td>' + statusBadge + '</td>' +
+        '<td class="text-center">' +
+        '<button class="btn btn-outline btn-sm" data-action="edit" data-id="' + a.id_kokurikuler + '">Edit</button> ' +
+        (isActive
+          ? '<button class="btn btn-danger btn-sm" data-action="delete" data-id="' + a.id_kokurikuler + '">Hapus</button>'
+          : '<button class="btn btn-warning btn-sm" data-action="reactivate" data-id="' + a.id_kokurikuler + '">Aktifkan</button>') +
+        '</td>' +
+        '</tr>';
+    });
+
+    elTbody.innerHTML = html;
+    elTable.style.display = 'block';
+    elEmpty.style.display = 'none';
+
+    App.qsa('[data-action]', elTbody).forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        const action = btn.getAttribute('data-action');
+        const id = btn.getAttribute('data-id');
+        const kegiatan = allActivities.find(function (a) { return a.id_kokurikuler === id; });
+        if (!kegiatan) return;
+        if (action === 'edit') openEditModal(kegiatan);
+        else if (action === 'delete') confirmDelete(kegiatan);
+        else if (action === 'reactivate') confirmReactivate(kegiatan);
+      });
+    });
+  }
+
+  function openCreateModal() {
+    const faseOptions = ['A', 'B', 'C', 'D', 'E', 'F'].map(function (f) {
+      return '<option value="' + f + '">Fase ' + f + '</option>';
+    }).join('');
+
+    const modal = App.showModal({
+      title: 'Tambah Kegiatan Kokurikuler Baru',
+      size: 'md',
+      body: '<div class="form-group">' +
+        '<label class="form-label">Tema <span class="required">*</span></label>' +
+        '<input type="text" id="m-tema" class="form-control" placeholder="Mis: Gaya Hidup Berkelanjutan" required>' +
+      '</div>' +
+      '<div class="form-group">' +
+        '<label class="form-label">Nama Kegiatan <span class="required">*</span></label>' +
+        '<input type="text" id="m-nama" class="form-control" placeholder="Mis: Daur Ulang Sampah" required>' +
+      '</div>' +
+      '<div class="form-group">' +
+        '<label class="form-label">Fase <span class="required">*</span></label>' +
+        '<select id="m-fase" class="form-control">' + faseOptions + '</select>' +
+      '</div>',
+      footer: '<button class="btn btn-ghost" data-action="cancel">Batal</button>' +
+        '<button class="btn btn-primary" data-action="save">Simpan</button>'
+    });
+    modal.getFooter().querySelector('[data-action="cancel"]').addEventListener('click', modal.close);
+    modal.getFooter().querySelector('[data-action="save"]').addEventListener('click', function () {
+      submitMasterForm(modal, null);
+    });
+    modal.getBody().querySelector('#m-tema').focus();
+  }
+
+  function openEditModal(kegiatan) {
+    const faseOptions = ['A', 'B', 'C', 'D', 'E', 'F'].map(function (f) {
+      const selected = kegiatan.fase === f ? ' selected' : '';
+      return '<option value="' + f + '"' + selected + '>Fase ' + f + '</option>';
+    }).join('');
+
+    const modal = App.showModal({
+      title: 'Edit Kegiatan: ' + kegiatan.nama_kegiatan,
+      size: 'md',
+      body: '<div class="form-group">' +
+        '<label class="form-label">Tema <span class="required">*</span></label>' +
+        '<input type="text" id="m-tema" class="form-control" value="' + App.escapeHtml(kegiatan.tema || '') + '" required>' +
+      '</div>' +
+      '<div class="form-group">' +
+        '<label class="form-label">Nama Kegiatan <span class="required">*</span></label>' +
+        '<input type="text" id="m-nama" class="form-control" value="' + App.escapeHtml(kegiatan.nama_kegiatan) + '" required>' +
+      '</div>' +
+      '<div class="form-group">' +
+        '<label class="form-label">Fase <span class="required">*</span></label>' +
+        '<select id="m-fase" class="form-control">' + faseOptions + '</select>' +
+      '</div>',
+      footer: '<button class="btn btn-ghost" data-action="cancel">Batal</button>' +
+        '<button class="btn btn-primary" data-action="save">Simpan Perubahan</button>'
+    });
+    modal.getFooter().querySelector('[data-action="cancel"]').addEventListener('click', modal.close);
+    modal.getFooter().querySelector('[data-action="save"]').addEventListener('click', function () {
+      submitMasterForm(modal, kegiatan);
+    });
+  }
+
+  async function submitMasterForm(modal, existingKegiatan) {
+    const tema = modal.getBody().querySelector('#m-tema').value.trim();
+    const nama = modal.getBody().querySelector('#m-nama').value.trim();
+    const fase = modal.getBody().querySelector('#m-fase').value;
+
+    if (!tema || !nama || !fase) {
+      App.toast.error('Tema, Nama Kegiatan, dan Fase wajib diisi');
+      return;
+    }
+
+    const saveBtn = modal.getFooter().querySelector('[data-action="save"]');
+    saveBtn.disabled = true;
+    saveBtn.innerHTML = '<span class="loading"></span> Menyimpan...';
+
+    let res;
+    if (existingKegiatan) {
+      res = await App.apiCall('updateActivity', {
+        id_kokurikuler: existingKegiatan.id_kokurikuler,
+        tema: tema,
+        nama_kegiatan: nama,
+        fase: fase
+      });
+    } else {
+      res = await App.apiCall('createActivity', {
+        tema: tema,
+        nama_kegiatan: nama,
+        fase: fase
+      });
+    }
+
+    saveBtn.disabled = false;
+    saveBtn.textContent = existingKegiatan ? 'Simpan Perubahan' : 'Simpan';
+
+    if (res.success) {
+      App.toast.success(existingKegiatan ? 'Kegiatan diperbarui' : 'Kegiatan ditambahkan');
+      modal.close();
+      await reloadMasterKegiatan();
+      populateKegiatanDropdown();
+    } else {
+      App.toast.error(res.message);
+    }
+  }
+
+  async function confirmDelete(kegiatan) {
+    const ok = await App.confirmDialog({
+      title: 'Hapus Kegiatan',
+      message: 'Yakin menonaktifkan kegiatan "' + kegiatan.nama_kegiatan + '"?',
+      confirmText: 'Ya, Nonaktifkan',
+      type: 'danger'
+    });
+    if (!ok) return;
+    const res = await App.apiCall('deleteActivity', { id_kokurikuler: kegiatan.id_kokurikuler });
+    if (res.success) {
+      App.toast.success('Kegiatan dinonaktifkan');
+      await reloadMasterKegiatan();
+      populateKegiatanDropdown();
+    } else {
+      App.toast.error(res.message);
+    }
+  }
+
+  async function confirmReactivate(kegiatan) {
+    const ok = await App.confirmDialog({
+      title: 'Aktifkan Kembali',
+      message: 'Aktifkan kembali kegiatan "' + kegiatan.nama_kegiatan + '"?',
+      confirmText: 'Ya, Aktifkan',
+      type: 'info'
+    });
+    if (!ok) return;
+    const res = await App.apiCall('updateActivity', {
+      id_kokurikuler: kegiatan.id_kokurikuler,
+      aktif: 'TRUE'
+    });
+    if (res.success) {
+      App.toast.success('Kegiatan diaktifkan kembali');
+      await reloadMasterKegiatan();
+      populateKegiatanDropdown();
+    } else {
+      App.toast.error(res.message);
+    }
+  }
+
+  // ----------------------------------------------------------------
+  // LOAD NILAI KOKURIKULER
+  // ----------------------------------------------------------------
+  async function loadNilai() {
+    if (!currentKegiatan || !currentKelas) return;
+
+    const elLoading = document.getElementById('kok-loading');
+    const elTable = document.getElementById('kok-table-wrap');
+    const elEmpty = document.getElementById('kok-empty');
+
+    elLoading.style.display = 'block';
+    elTable.style.display = 'none';
+    elEmpty.style.display = 'none';
+    document.getElementById('card-info').style.display = 'none';
+    document.getElementById('card-table').style.display = 'block';
+
+    const payload = {
+      id_kokurikuler: currentKegiatan.id_kokurikuler,
+      id_kelas: currentKelas.id_kelas
+    };
+    if (currentTA) payload.id_tahun_ajaran = currentTA.id_tahun_ajaran;
+
+    const res = await App.apiCall('getCoCurricularGrades', payload);
+    elLoading.style.display = 'none';
+
+    if (!res.success) {
+      App.toast.error('Gagal memuat nilai: ' + res.message);
+      elEmpty.style.display = 'block';
+      return;
+    }
+
+    nilaiData = res.data;
+    localNilai = {};
+    dirtyNilai = {};
+
+    renderInfo();
+    renderTable();
+  }
+
+  function renderInfo() {
+    if (!nilaiData) return;
+    const kok = nilaiData.kegiatan || {};
+    const ta = currentTA || {};
+    const siswaArr = nilaiData.siswa || [];
+
+    document.getElementById('info-tema').textContent = kok.tema || '-';
+    document.getElementById('info-kegiatan').textContent = kok.nama_kegiatan || '-';
+    document.getElementById('info-kelas').textContent = currentKelas.nama_kelas || '-';
+    document.getElementById('info-ta').textContent = (ta.tahun_ajaran || '') + ' ' + (ta.semester || '');
+    document.getElementById('info-jml').textContent = siswaArr.length;
+
+    const dinilai = siswaArr.filter(function (s) {
+      return String(s.predikat).trim() !== '';
+    }).length;
+    document.getElementById('info-dinilai').textContent = dinilai + ' / ' + siswaArr.length;
+
+    document.getElementById('card-info').style.display = 'block';
+  }
+
+  function renderTable() {
+    const elTbody = document.getElementById('kok-tbody');
+    const elTable = document.getElementById('kok-table-wrap');
+    const elEmpty = document.getElementById('kok-empty');
+    const siswaArr = (nilaiData && nilaiData.siswa) || [];
+
+    if (siswaArr.length === 0) {
+      elTable.style.display = 'none';
+      elEmpty.style.display = 'block';
+      return;
+    }
+
+    let html = '';
+    siswaArr.forEach(function (s, idx) {
+      const predikatVal = localNilai[s.siswa.id_siswa] !== undefined
+        ? localNilai[s.siswa.id_siswa].predikat
+        : (s.predikat || '');
+      const deskripsiVal = localNilai[s.siswa.id_siswa] !== undefined
+        ? localNilai[s.siswa.id_siswa].deskripsi
+        : (s.deskripsi || '');
+
+      let optionsHtml = '<option value="">-</option>';
+      VALID_PREDIKAT.forEach(function (p) {
+        const selected = predikatVal === p ? ' selected' : '';
+        optionsHtml += '<option value="' + p + '"' + selected + '>' + p + ' — ' + PREDIKAT_LABEL[p] + '</option>';
+      });
+
+      html += '<tr>' +
+        '<td class="text-center">' + (idx + 1) + '</td>' +
+        '<td><b>' + App.escapeHtml(s.siswa.nama_lengkap) + '</b></td>' +
+        '<td class="text-center">' +
+          '<select class="form-control predikat-select" ' +
+            'data-id-siswa="' + s.siswa.id_siswa + '" ' +
+            'style="width:100px; text-align:center;">' +
+            optionsHtml +
+          '</select>' +
+        '</td>' +
+        '<td>' +
+          '<textarea class="form-control deskripsi-textarea" ' +
+            'data-id-siswa="' + s.siswa.id_siswa + '" ' +
+            'placeholder="Deskripsi (opsional)..." ' +
+            'style="min-height:50px; max-height:100px; resize:vertical; font-size:0.82rem;">' + App.escapeHtml(deskripsiVal) + '</textarea>' +
+        '</td>' +
+        '</tr>';
+    });
+
+    elTbody.innerHTML = html;
+    elTable.style.display = 'block';
+
+    App.qsa('.predikat-select', elTbody).forEach(function (sel) {
+      sel.addEventListener('change', function () {
+        const idSiswa = sel.getAttribute('data-id-siswa');
+        if (!localNilai[idSiswa]) localNilai[idSiswa] = { predikat: '', deskripsi: '' };
+        localNilai[idSiswa].predikat = sel.value;
+        dirtyNilai[idSiswa] = true;
+        updateInfoDinilai();
+      });
+    });
+
+    App.qsa('.deskripsi-textarea', elTbody).forEach(function (ta) {
+      ta.addEventListener('input', function () {
+        const idSiswa = ta.getAttribute('data-id-siswa');
+        if (!localNilai[idSiswa]) localNilai[idSiswa] = { predikat: '', deskripsi: '' };
+        localNilai[idSiswa].deskripsi = ta.value;
+        dirtyNilai[idSiswa] = true;
+      });
+    });
+  }
+
+  function updateInfoDinilai() {
+    if (!nilaiData) return;
+    const siswaArr = nilaiData.siswa || [];
+    const dinilai = siswaArr.filter(function (s) {
+      const val = localNilai[s.siswa.id_siswa] !== undefined
+        ? localNilai[s.siswa.id_siswa].predikat
+        : (s.predikat || '');
+      return String(val).trim() !== '';
+    }).length;
+    document.getElementById('info-dinilai').textContent = dinilai + ' / ' + siswaArr.length;
+  }
+
+  // ----------------------------------------------------------------
+  // SAVE ALL
+  // ----------------------------------------------------------------
+  async function saveAll() {
+    if (!currentKegiatan || !nilaiData) return;
+
+    const dirtyIds = Object.keys(dirtyNilai);
+    if (dirtyIds.length === 0) {
+      App.toast.info('Tidak ada perubahan untuk disimpan.');
+      return;
+    }
+
+    const items = dirtyIds.map(function (idSiswa) {
+      const data = localNilai[idSiswa];
+      return {
+        id_siswa: idSiswa,
+        predikat: data.predikat || '',
+        deskripsi: data.deskripsi || ''
+      };
+    });
+
+    const btn = document.getElementById('btn-save-nilai');
+    const loader = document.getElementById('load-save-nilai');
+    btn.disabled = true;
+    loader.classList.remove('d-none');
+
+    const payload = {
+      id_kokurikuler: currentKegiatan.id_kokurikuler,
+      items: items
+    };
+    if (currentTA) payload.id_tahun_ajaran = currentTA.id_tahun_ajaran;
+
+    const res = await App.apiCall('saveCoCurricularGrade', payload);
+    btn.disabled = false;
+    loader.classList.add('d-none');
+
+    if (res.success) {
+      const d = res.data || {};
+      let msg = (d.total_saved || items.length) + ' nilai disimpan';
+      if (d.total_errors > 0) msg += ', ' + d.total_errors + ' gagal';
+      App.toast.success(msg);
+      dirtyNilai = {};
+      await loadNilai();
+    } else {
+      App.toast.error(res.message);
+    }
+  }
+
+  // ----------------------------------------------------------------
+  // MODAL: PREVIEW (read-only)
+  // ----------------------------------------------------------------
+  function openPreviewModal() {
+    if (!nilaiData) return;
+    const kok = nilaiData.kegiatan || {};
+    const siswaArr = nilaiData.siswa || [];
+    const ta = currentTA || {};
+
+    let html = '<div class="mb-3" style="padding:10px; background:#f3f6f9; border-radius:6px;">' +
+      '<div class="text-sm text-muted">Kegiatan</div>' +
+      '<div class="text-bold">' + App.escapeHtml(kok.nama_kegiatan || '-') + '</div>' +
+      '<div class="text-xs text-muted mt-1">Tema: ' + App.escapeHtml(kok.tema || '') + ' · Fase ' + App.escapeHtml(kok.fase || '') + '</div>' +
+      '<div class="text-xs text-muted">' + App.escapeHtml(currentKelas.nama_kelas || '') + ' · ' +
+        App.escapeHtml(ta.tahun_ajaran || '') + ' ' + App.escapeHtml(ta.semester || '') + ' · ' +
+        siswaArr.length + ' peserta</div>' +
+    '</div>';
+
+    const dinilai = siswaArr.filter(function (s) {
+      const val = localNilai[s.siswa.id_siswa] !== undefined
+        ? localNilai[s.siswa.id_siswa].predikat
+        : (s.predikat || '');
+      return String(val).trim() !== '';
+    }).length;
+
+    html += '<div class="mb-3 text-sm">' +
+      '<span class="badge badge-success">' + dinilai + ' dinilai</span> ' +
+      '<span class="badge badge-secondary">' + (siswaArr.length - dinilai) + ' belum</span>' +
+    '</div>';
+
+    html += '<div class="table-wrapper"><table class="table table-compact">' +
+      '<thead><tr>' +
+      '<th style="width:40px;">No</th>' +
+      '<th>Nama Siswa</th>' +
+      '<th style="width:100px;" class="text-center">Predikat</th>' +
+      '<th>Deskripsi</th>' +
+      '</tr></thead><tbody>';
+
+    siswaArr.forEach(function (s, idx) {
+      const predikatVal = localNilai[s.siswa.id_siswa] !== undefined
+        ? localNilai[s.siswa.id_siswa].predikat
+        : (s.predikat || '');
+      const deskripsiVal = localNilai[s.siswa.id_siswa] !== undefined
+        ? localNilai[s.siswa.id_siswa].deskripsi
+        : (s.deskripsi || '');
+
+      const predikatDisplay = predikatVal
+        ? '<span class="badge badge-' + (predikatVal === 'SB' ? 'success' : predikatVal === 'B' ? 'info' : predikatVal === 'C' ? 'warning' : 'danger') + '">' + predikatVal + '</span>'
+        : '<span class="text-muted text-xs">-</span>';
+      const deskripsiDisplay = deskripsiVal
+        ? App.escapeHtml(deskripsiVal)
+        : '<span class="text-muted text-xs"><i>-</i></span>';
+
+      html += '<tr>' +
+        '<td class="text-center">' + (idx + 1) + '</td>' +
+        '<td><b>' + App.escapeHtml(s.siswa.nama_lengkap) + '</b></td>' +
+        '<td class="text-center">' + predikatDisplay + '</td>' +
+        '<td style="font-size:0.82rem;">' + deskripsiDisplay + '</td>' +
+        '</tr>';
+    });
+
+    html += '</tbody></table></div>';
+
+    App.showModal({
+      title: 'Preview Nilai — ' + (kok.nama_kegiatan || ''),
+      size: 'xl',
+      body: html,
+      footer: '<button class="btn btn-ghost" data-action="close">Tutup</button>'
+    }).getFooter().querySelector('[data-action="close"]').addEventListener('click', function (e) {
+      e.target.closest('.modal-overlay').querySelector('.modal-close').click();
+    });
+  }
+
+})();
+</script>

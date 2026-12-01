@@ -1,0 +1,482 @@
+<!-- ============================================================ -->
+<!-- pages/audit.html                                              -->
+<!-- ============================================================ -->
+<div data-init="initAuditPage">
+  <div class="page-header">
+    <div>
+      <h2>Audit Data</h2>
+      <div class="subtitle">Validasi kelengkapan data akademik sebelum akhir semester</div>
+    </div>
+    <div class="header-actions">
+      <button class="btn btn-outline btn-sm" id="btn-refresh-audit">
+        🔄 Refresh Data
+      </button>
+    </div>
+  </div>
+
+  <!-- FILTER TA -->
+  <div class="card">
+    <div class="card-body">
+      <div class="form-row-3">
+        <div class="form-group">
+          <label class="form-label">Tahun Ajaran</label>
+          <select id="audit-filter-ta" class="form-control">
+            <option value="">Memuat...</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Status Audit</label>
+          <div id="audit-status-badge" class="mt-2">
+            <span class="badge badge-secondary">Belum dimuat</span>
+          </div>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Info</label>
+          <div class="text-sm text-muted mt-2">
+            Audit ini memeriksa data yang <b>belum lengkap</b> atau <b>belum diinput</b>.
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- SUMMARY CARDS -->
+  <div class="stat-grid" id="audit-summary" style="display:none;">
+    <div class="stat-card">
+      <div class="stat-card-icon">🏛</div>
+      <div class="stat-card-body">
+        <div class="stat-card-value" id="sum-kelas-wali">-</div>
+        <div class="stat-card-label">Kelas Tanpa Wali</div>
+      </div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-card-icon orange">📋</div>
+      <div class="stat-card-body">
+        <div class="stat-card-value" id="sum-kehadiran">-</div>
+        <div class="stat-card-label">Siswa Tanpa Kehadiran</div>
+      </div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-card-icon orange">💬</div>
+      <div class="stat-card-body">
+        <div class="stat-card-value" id="sum-catatan">-</div>
+        <div class="stat-card-label">Siswa Tanpa Catatan</div>
+      </div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-card-icon red">📝</div>
+      <div class="stat-card-body">
+        <div class="stat-card-value" id="sum-nilai">-</div>
+        <div class="stat-card-label">Nilai Belum Diisi</div>
+      </div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-card-icon orange">🎯</div>
+      <div class="stat-card-body">
+        <div class="stat-card-value" id="sum-tp">-</div>
+        <div class="stat-card-label">Mapel Tanpa TP</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- CLEAN STATE -->
+  <div class="card" id="card-clean" style="display:none;">
+    <div class="card-body text-center" style="padding:40px;">
+      <div style="font-size:3rem; margin-bottom:12px;">✅</div>
+      <h3 class="text-success mb-2">Data Bersih & Lengkap!</h3>
+      <p class="text-muted">Tidak ada data yang kosong atau belum diinput untuk tahun ajaran ini.</p>
+    </div>
+  </div>
+
+  <!-- DETAIL TABS -->
+  <div class="card" id="card-detail" style="display:none;">
+    <div class="card-body">
+      <div class="tabs" id="audit-tabs">
+        <button type="button" class="tab active" data-tab="tab-wali">Kelas Tanpa Wali</button>
+        <button type="button" class="tab" data-tab="tab-kehadiran">Kehadiran Kosong</button>
+        <button type="button" class="tab" data-tab="tab-catatan">Catatan Kosong</button>
+        <button type="button" class="tab" data-tab="tab-nilai">Nilai Kosong</button>
+        <button type="button" class="tab" data-tab="tab-tp">Mapel Tanpa TP</button>
+      </div>
+
+      <!-- TAB 1: KELAS TANPA WALI -->
+      <div class="tab-panel active" data-panel="tab-wali">
+        <div id="tbl-wali-loading" class="text-center" style="padding:20px;"><div class="loading loading-dark"></div></div>
+        <div id="tbl-wali-wrap" class="table-wrapper" style="display:none;">
+          <table class="table table-compact">
+            <thead><tr><th style="width:40px;">No</th><th>Nama Kelas</th><th style="width:150px;" class="text-center">Aksi</th></tr></thead>
+            <tbody id="tbody-wali"></tbody>
+          </table>
+        </div>
+        <div id="tbl-wali-empty" style="display:none;" class="table-empty">Semua kelas sudah punya wali. ✅</div>
+      </div>
+
+      <!-- TAB 2: KEHADIRAN KOSONG -->
+      <div class="tab-panel" data-panel="tab-kehadiran">
+        <div id="tbl-khd-info" class="form-help mb-2" style="padding:6px; background:#fff3e0; border-radius:4px; font-size:0.75rem; display:none;"></div>
+        <div id="tbl-khd-loading" class="text-center" style="padding:20px;"><div class="loading loading-dark"></div></div>
+        <div id="tbl-khd-wrap" class="table-wrapper" style="display:none;">
+          <table class="table table-compact">
+            <thead><tr><th style="width:40px;">No</th><th>NIS</th><th>Nama Siswa</th></tr></thead>
+            <tbody id="tbody-khd"></tbody>
+          </table>
+        </div>
+        <div id="tbl-khd-empty" style="display:none;" class="table-empty">Semua siswa sudah diinput kehadirannya. ✅</div>
+      </div>
+
+      <!-- TAB 3: CATATAN KOSONG -->
+      <div class="tab-panel" data-panel="tab-catatan">
+        <div id="tbl-ctw-info" class="form-help mb-2" style="padding:6px; background:#fff3e0; border-radius:4px; font-size:0.75rem; display:none;"></div>
+        <div id="tbl-ctw-loading" class="text-center" style="padding:20px;"><div class="loading loading-dark"></div></div>
+        <div id="tbl-ctw-wrap" class="table-wrapper" style="display:none;">
+          <table class="table table-compact">
+            <thead><tr><th style="width:40px;">No</th><th>NIS</th><th>Nama Siswa</th></tr></thead>
+            <tbody id="tbody-ctw"></tbody>
+          </table>
+        </div>
+        <div id="tbl-ctw-empty" style="display:none;" class="table-empty">Semua siswa sudah punya catatan wali. ✅</div>
+      </div>
+
+      <!-- TAB 4: NILAI KOSONG -->
+      <div class="tab-panel" data-panel="tab-nilai">
+        <div id="tbl-nilai-info" class="form-help mb-2" style="padding:6px; background:#fff3e0; border-radius:4px; font-size:0.75rem; display:none;"></div>
+        <div id="tbl-nilai-loading" class="text-center" style="padding:20px;"><div class="loading loading-dark"></div></div>
+        <div id="tbl-nilai-wrap" class="table-wrapper" style="display:none;">
+          <table class="table table-compact">
+            <thead><tr><th style="width:40px;">No</th><th>NIS</th><th>Nama Siswa</th><th>Kelas</th><th>Mata Pelajaran</th></tr></thead>
+            <tbody id="tbody-nilai"></tbody>
+          </table>
+        </div>
+        <div id="tbl-nilai-empty" style="display:none;" class="table-empty">Semua nilai sudah diinput. ✅</div>
+      </div>
+
+      <!-- TAB 5: MAPEL TANPA TP -->
+      <div class="tab-panel" data-panel="tab-tp">
+        <div id="tbl-tp-loading" class="text-center" style="padding:20px;"><div class="loading loading-dark"></div></div>
+        <div id="tbl-tp-wrap" class="table-wrapper" style="display:none;">
+          <table class="table table-compact">
+            <thead><tr><th style="width:40px;">No</th><th>Mata Pelajaran</th><th style="width:150px;" class="text-center">Aksi</th></tr></thead>
+            <tbody id="tbody-tp"></tbody>
+          </table>
+        </div>
+        <div id="tbl-tp-empty" style="display:none;" class="table-empty">Semua mapel sudah punya TP. ✅</div>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- LOADING OVERLAY -->
+  <div id="audit-loading" class="text-center" style="padding:60px; display:none;">
+    <div class="loading loading-dark" style="width:32px;height:32px;border-width:3px;"></div>
+    <p class="text-muted text-sm mt-2">Memuat data audit...</p>
+  </div>
+</div>
+
+<script>
+/* ==================================================================
+AUDIT DATA PAGE
+- Admin only
+- Memanggil getAuditData untuk cek kelengkapan data
+- Menampilkan ringkasan & detail per kategori
+================================================================== */
+(function () {
+  'use strict';
+
+  let allTA = [];
+  let currentTA = null;
+  let auditData = null;
+
+  // ----------------------------------------------------------------
+  // INIT
+  // ----------------------------------------------------------------
+  window.initAuditPage = async function () {
+    bindEvents();
+    await loadTA();
+  };
+
+  function bindEvents() {
+    document.getElementById('audit-filter-ta').addEventListener('change', onTaChange);
+    document.getElementById('btn-refresh-audit').addEventListener('click', function () {
+      if (currentTA) loadAuditData();
+    });
+
+    // Bind tabs
+    const tabs = App.qsa('.tab', document.getElementById('audit-tabs'));
+    const panels = App.qsa('.tab-panel');
+    tabs.forEach(function (tab) {
+      tab.addEventListener('click', function () {
+        const target = tab.getAttribute('data-tab');
+        tabs.forEach(function (t) { t.classList.remove('active'); });
+        panels.forEach(function (p) {
+          if (p.getAttribute('data-panel') === target) p.classList.add('active');
+          else p.classList.remove('active');
+        });
+        tab.classList.add('active');
+      });
+    });
+  }
+
+  // ----------------------------------------------------------------
+  // LOAD TA
+  // ----------------------------------------------------------------
+  async function loadTA() {
+    const res = await App.apiCall('getAcademicYears', {});
+    if (!res.success) {
+      App.toast.error('Gagal memuat tahun ajaran: ' + res.message);
+      return;
+    }
+    allTA = res.data || [];
+    if (allTA.length === 0) {
+      App.toast.warning('Belum ada tahun ajaran. Buat dulu di menu Tahun Ajaran.');
+      document.getElementById('audit-status-badge').innerHTML =
+        '<span class="badge badge-warning">Belum ada TA</span>';
+      document.getElementById('audit-loading').style.display = 'none';
+      return;
+    }
+
+    const sel = document.getElementById('audit-filter-ta');
+    sel.innerHTML = '';
+    let activeTa = null;
+    allTA.forEach(function (t) {
+      const isActive = String(t.aktif).toUpperCase() === 'TRUE';
+      if (isActive) activeTa = t;
+      const opt = document.createElement('option');
+      opt.value = t.id_tahun_ajaran;
+      opt.textContent = t.tahun_ajaran + ' - ' + t.semester + (isActive ? ' (Aktif)' : '');
+      sel.appendChild(opt);
+    });
+
+    // Fallback: kalau tidak ada TA aktif, pakai TA pertama
+    const defaultTa = activeTa || allTA[0];
+    sel.value = defaultTa.id_tahun_ajaran;
+    currentTA = defaultTa;
+    loadAuditData();
+  }
+
+  function onTaChange() {
+    const sel = document.getElementById('audit-filter-ta');
+    currentTA = allTA.find(function (t) { return t.id_tahun_ajaran === sel.value; });
+    if (currentTA) loadAuditData();
+  }
+
+  // ----------------------------------------------------------------
+  // LOAD AUDIT DATA
+  // ----------------------------------------------------------------
+  async function loadAuditData() {
+    if (!currentTA) {
+      App.toast.error('Tahun ajaran belum dipilih');
+      return;
+    }
+    const elLoading = document.getElementById('audit-loading');
+    const elSummary = document.getElementById('audit-summary');
+    const elDetail = document.getElementById('card-detail');
+    const elClean = document.getElementById('card-clean');
+    const elStatus = document.getElementById('audit-status-badge');
+
+    elLoading.style.display = 'block';
+    elSummary.style.display = 'none';
+    elDetail.style.display = 'none';
+    elClean.style.display = 'none';
+    elStatus.innerHTML = '<span class="badge badge-info">Memuat...</span>';
+
+    const res = await App.apiCall('getAuditData', {
+      id_tahun_ajaran: currentTA.id_tahun_ajaran
+    });
+
+    elLoading.style.display = 'none';
+
+    if (!res.success) {
+      App.toast.error('Gagal memuat audit: ' + res.message);
+      elStatus.innerHTML = '<span class="badge badge-danger">Gagal</span>';
+      return;
+    }
+
+    auditData = res.data;
+    renderSummary();
+    renderDetails();
+  }
+
+  // ----------------------------------------------------------------
+  // RENDER SUMMARY
+  // ----------------------------------------------------------------
+  function renderSummary() {
+    if (!auditData) return;
+    const r = auditData.ringkasan || {};
+    const totalIssues = (r.jumlah_kelas_tanpa_wali || 0) +
+                        (r.jumlah_siswa_tanpa_kehadiran || 0) +
+                        (r.jumlah_siswa_tanpa_catatan || 0) +
+                        (r.jumlah_nilai_belum_diisi || 0) +
+                        (r.jumlah_mapel_tanpa_tp || 0);
+
+    const elStatus = document.getElementById('audit-status-badge');
+    if (totalIssues === 0) {
+      elStatus.innerHTML = '<span class="badge badge-success">Data Bersih ✅</span>';
+      document.getElementById('audit-summary').style.display = 'none';
+      document.getElementById('card-detail').style.display = 'none';
+      document.getElementById('card-clean').style.display = 'block';
+      return;
+    }
+
+    elStatus.innerHTML = '<span class="badge badge-warning">' + totalIssues + ' Isu Ditemukan</span>';
+    document.getElementById('card-clean').style.display = 'none';
+    document.getElementById('audit-summary').style.display = 'grid';
+    document.getElementById('card-detail').style.display = 'block';
+
+    setStatCard('sum-kelas-wali', r.jumlah_kelas_tanpa_wali);
+    setStatCard('sum-kehadiran', r.jumlah_siswa_tanpa_kehadiran);
+    setStatCard('sum-catatan', r.jumlah_siswa_tanpa_catatan);
+    setStatCard('sum-nilai', r.jumlah_nilai_belum_diisi);
+    setStatCard('sum-tp', r.jumlah_mapel_tanpa_tp);
+  }
+
+  function setStatCard(id, value) {
+    const el = document.getElementById(id);
+    el.textContent = value || 0;
+    const card = el.closest('.stat-card');
+    if (value > 0) {
+      card.classList.add('stat-card-warning');
+    } else {
+      card.classList.remove('stat-card-warning');
+    }
+  }
+
+  // ----------------------------------------------------------------
+  // RENDER DETAILS (TABLES)
+  // ----------------------------------------------------------------
+  function renderDetails() {
+    if (!auditData) return;
+    const d = auditData.detail || {};
+    const r = auditData.ringkasan || {};
+
+    updateTruncationInfo('tbl-khd-info', r.jumlah_siswa_tanpa_kehadiran, (d.siswa_tanpa_kehadiran || []).length);
+    updateTruncationInfo('tbl-ctw-info', r.jumlah_siswa_tanpa_catatan, (d.siswa_tanpa_catatan || []).length);
+    updateTruncationInfo('tbl-nilai-info', r.jumlah_nilai_belum_diisi, (d.nilai_belum_diisi || []).length);
+
+    renderTableWali(d.kelas_tanpa_wali || []);
+    renderTableKhd(d.siswa_tanpa_kehadiran || []);
+    renderTableCtw(d.siswa_tanpa_catatan || []);
+    renderTableNilai(d.nilai_belum_diisi || []);
+    renderTableTp(d.mapel_tanpa_tp || []);
+  }
+
+  function updateTruncationInfo(elId, total, shown) {
+    const el = document.getElementById(elId);
+    if (!el) return;
+    if (total > shown) {
+      el.innerHTML = 'ℹ️ Menampilkan <b>' + shown + '</b> dari <b>' + total + '</b> item.';
+      el.style.display = 'block';
+    } else {
+      el.style.display = 'none';
+    }
+  }
+
+  function renderTableWali(list) {
+    const elLoading = document.getElementById('tbl-wali-loading');
+    const elWrap = document.getElementById('tbl-wali-wrap');
+    const elEmpty = document.getElementById('tbl-wali-empty');
+    const elTbody = document.getElementById('tbody-wali');
+
+    elLoading.style.display = 'none';
+    if (list.length === 0) {
+      elWrap.style.display = 'none';
+      elEmpty.style.display = 'block';
+      return;
+    }
+    elEmpty.style.display = 'none';
+    elWrap.style.display = 'block';
+
+    let html = '';
+    list.forEach(function (k, i) {
+      html += '<tr>' +
+        '<td class="text-center">' + (i + 1) + '</td>' +
+        '<td><b>' + App.escapeHtml(k.nama_kelas) + '</b></td>' +
+        '<td class="text-center"><a class="btn btn-outline btn-sm" href="#/mapping-wali">Set Wali</a></td>' +
+        '</tr>';
+    });
+    elTbody.innerHTML = html;
+  }
+
+  function renderTableKhd(list) {
+    const elLoading = document.getElementById('tbl-khd-loading');
+    const elWrap = document.getElementById('tbl-khd-wrap');
+    const elEmpty = document.getElementById('tbl-khd-empty');
+    const elTbody = document.getElementById('tbody-khd');
+
+    elLoading.style.display = 'none';
+    if (list.length === 0) { elWrap.style.display = 'none'; elEmpty.style.display = 'block'; return; }
+    elEmpty.style.display = 'none'; elWrap.style.display = 'block';
+
+    let html = '';
+    list.forEach(function (s, i) {
+      html += '<tr><td class="text-center">' + (i + 1) + '</td><td>' + App.escapeHtml(s.nis) + '</td><td><b>' + App.escapeHtml(s.nama_lengkap) + '</b></td></tr>';
+    });
+    elTbody.innerHTML = html;
+  }
+
+  function renderTableCtw(list) {
+    const elLoading = document.getElementById('tbl-ctw-loading');
+    const elWrap = document.getElementById('tbl-ctw-wrap');
+    const elEmpty = document.getElementById('tbl-ctw-empty');
+    const elTbody = document.getElementById('tbody-ctw');
+
+    elLoading.style.display = 'none';
+    if (list.length === 0) { elWrap.style.display = 'none'; elEmpty.style.display = 'block'; return; }
+    elEmpty.style.display = 'none'; elWrap.style.display = 'block';
+
+    let html = '';
+    list.forEach(function (s, i) {
+      html += '<tr><td class="text-center">' + (i + 1) + '</td><td>' + App.escapeHtml(s.nis) + '</td><td><b>' + App.escapeHtml(s.nama_lengkap) + '</b></td></tr>';
+    });
+    elTbody.innerHTML = html;
+  }
+
+  function renderTableNilai(list) {
+    const elLoading = document.getElementById('tbl-nilai-loading');
+    const elWrap = document.getElementById('tbl-nilai-wrap');
+    const elEmpty = document.getElementById('tbl-nilai-empty');
+    const elTbody = document.getElementById('tbody-nilai');
+
+    elLoading.style.display = 'none';
+    if (list.length === 0) { elWrap.style.display = 'none'; elEmpty.style.display = 'block'; return; }
+    elEmpty.style.display = 'none'; elWrap.style.display = 'block';
+
+    let html = '';
+    list.forEach(function (n, i) {
+      html += '<tr>' +
+        '<td class="text-center">' + (i + 1) + '</td>' +
+        '<td>' + App.escapeHtml(n.nis) + '</td>' +
+        '<td><b>' + App.escapeHtml(n.nama_lengkap) + '</b></td>' +
+        '<td>' + App.escapeHtml(n.nama_kelas) + '</td>' +
+        '<td>' +
+          '<a href="#/nilai" class="text-primary" title="Buka halaman Input Nilai, lalu pilih pembelajaran ini">' +
+            App.escapeHtml(n.nama_mapel || n.id_pembelajaran) +
+          '</a>' +
+        '</td>' +
+        '</tr>';
+    });
+    elTbody.innerHTML = html;
+  }
+
+  function renderTableTp(list) {
+    const elLoading = document.getElementById('tbl-tp-loading');
+    const elWrap = document.getElementById('tbl-tp-wrap');
+    const elEmpty = document.getElementById('tbl-tp-empty');
+    const elTbody = document.getElementById('tbody-tp');
+
+    elLoading.style.display = 'none';
+    if (list.length === 0) { elWrap.style.display = 'none'; elEmpty.style.display = 'block'; return; }
+    elEmpty.style.display = 'none'; elWrap.style.display = 'block';
+
+    let html = '';
+    list.forEach(function (m, i) {
+      html += '<tr>' +
+        '<td class="text-center">' + (i + 1) + '</td>' +
+        '<td><b>' + App.escapeHtml(m.nama_mapel) + '</b></td>' +
+        '<td class="text-center"><a class="btn btn-outline btn-sm" href="#/tp">Kelola TP</a></td>' +
+        '</tr>';
+    });
+    elTbody.innerHTML = html;
+  }
+
+})();
+</script>

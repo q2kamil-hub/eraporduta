@@ -1,0 +1,1073 @@
+<!-- ============================================================ -->
+<!-- pages/nilai.html (FINAL v3 — Optimized DOM Partial Update)    -->
+<!-- - Opsi A: save capaian TP langsung ke backend                 -->
+<!-- - Textarea inline untuk deskripsi (auto-resize)               -->
+<!-- - Auto-koreksi teks saat Simpan Nilai                         -->
+<!-- - TIDAK reload tabel setelah save capaian TP / simpan nilai   -->
+<!-- - Auto-focus textarea setelah modal capaian tutup             -->
+<!-- - Tab navigation antar textarea                               -->
+<!-- ============================================================ -->
+<div data-init="initNilaiPage">
+  <div class="page-header">
+    <div>
+      <h2>Input Nilai</h2>
+      <div class="subtitle">Nilai akademik 0–100, capaian TP, dan deskripsi rapor</div>
+    </div>
+    <div class="header-actions">
+      <button class="btn btn-accent" id="btn-finalize" style="display:none;">
+        <span class="loading d-none" id="load-finalize"></span>
+        Finalisasi
+      </button>
+      <button class="btn btn-warning" id="btn-reopen" style="display:none;">
+        <span class="loading d-none" id="load-reopen"></span>
+        Reopen (Admin)
+      </button>
+    </div>
+  </div>
+
+  <!-- FILTER PEMBELAJARAN -->
+  <div class="card">
+    <div class="card-body">
+      <div class="form-row-3">
+        <div class="form-group" id="wrap-filter-ta" style="display:none;">
+          <label class="form-label">Tahun Ajaran</label>
+          <select id="nilai-filter-ta" class="form-control">
+            <option value="">Memuat...</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Pembelajaran</label>
+          <select id="nilai-filter-pem" class="form-control">
+            <option value="">Memuat...</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Status</label>
+          <div id="nilai-status-badge" class="mt-2">
+            <span class="badge badge-secondary">-</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- INFO PEMBELAJARAN -->
+  <div class="card" id="card-info" style="display:none;">
+    <div class="card-body">
+      <div class="d-flex gap-4 flex-wrap">
+        <div>
+          <div class="text-sm text-muted">Mata Pelajaran</div>
+          <div class="text-lg text-bold" id="info-mapel">-</div>
+        </div>
+        <div>
+          <div class="text-sm text-muted">Kelas</div>
+          <div class="text-lg text-bold" id="info-kelas">-</div>
+        </div>
+        <div>
+          <div class="text-sm text-muted">Tahun Ajaran</div>
+          <div class="text-lg text-bold" id="info-ta">-</div>
+        </div>
+        <div>
+          <div class="text-sm text-muted">Jumlah Siswa</div>
+          <div class="text-lg text-bold" id="info-jml">-</div>
+        </div>
+        <div>
+          <div class="text-sm text-muted">Sudah Dinilai</div>
+          <div class="text-lg text-bold" id="info-dinilai">-</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- TABEL NILAI (FLAT) -->
+  <div class="card" id="card-table" style="display:none;">
+    <div class="card-header">
+      <h3>Daftar Nilai Siswa</h3>
+      <div class="card-actions">
+        <button class="btn btn-outline btn-sm" id="btn-bulk-generate">
+          <span class="loading d-none" id="load-bulk-gen"></span>
+          ⚡ Generate Semua Deskripsi
+        </button>
+        <span class="text-muted" style="font-size:1.2rem; padding:0 4px;" title="Generate dulu, baru simpan">→</span>
+        <button class="btn btn-primary btn-sm" id="btn-save-nilai">
+          <span class="loading d-none" id="load-save-nilai"></span>
+          💾 Simpan Nilai
+        </button>
+        <span class="text-muted" style="font-size:1.2rem; padding:0 4px;" title="Generate dulu, baru simpan">→</span>
+        <button class="btn btn-ghost btn-sm" id="btn-preview">
+          👁 Preview
+        </button>
+      </div>
+    </div>
+    <div class="card-body">
+      <div class="form-help mb-3" style="padding:8px; background:#e3f2fd; border-radius:4px;">
+        💡 <b>Cara kerja:</b> (1) Isi nilai → (2) Klik badge "Tercapai/Belum" untuk set capaian TP (langsung tersimpan, tanpa reload) → (3) Edit deskripsi langsung di kolom atau Klik Tombol Generate Semua Deskripsi → (4) Klik "Simpan Nilai" untuk menyimpan nilai & deskripsi. Gunakan <kbd>Tab</kbd> di textarea untuk pindah siswa berikutnya.
+      </div>
+      <div id="nilai-loading" class="text-center" style="padding:40px;">
+        <div class="loading loading-dark" style="width:24px;height:24px;border-width:2px;"></div>
+      </div>
+      <div id="nilai-table-wrap" class="table-wrapper" style="display:none;">
+        <table class="table">
+          <thead>
+            <tr>
+              <th style="width:40px;">No</th>
+              <th style="width:200px;">Nama Siswa</th>
+              <th style="width:90px;" class="text-center">Nilai</th>
+              <th style="width:110px;" class="text-center">Tercapai</th>
+              <th style="width:130px;" class="text-center">Belum Tercapai</th>
+              <th>Deskripsi</th>
+            </tr>
+          </thead>
+          <tbody id="nilai-tbody"></tbody>
+        </table>
+      </div>
+      <div id="nilai-empty" style="display:none;" class="table-empty">
+        Tidak ada siswa aktif di kelas ini.
+      </div>
+    </div>
+  </div>
+
+  <!-- EMPTY STATE -->
+  <div class="card" id="card-empty-state" style="display:none;">
+    <div class="card-body text-center" style="padding:40px;">
+      <p class="text-muted mb-2">Belum ada pembelajaran yang dapat Anda kelola.</p>
+      <p class="text-sm text-muted">Pastikan Anda sudah di-mapping sebagai guru pengampu via menu <b>Mapping Guru-Mapel</b>.</p>
+    </div>
+  </div>
+
+  <!-- PROGRESS MODAL (reusable untuk semua operasi batch) -->
+  <div id="progress-modal" class="modal-overlay" style="display:none;">
+    <div class="modal" style="max-width:480px;">
+      <div class="modal-header">
+        <h3 class="modal-title" id="progress-title">Memproses...</h3>
+      </div>
+      <div class="modal-body">
+        <div class="d-flex justify-between mb-2">
+          <span class="text-sm text-muted" id="progress-status">Memulai...</span>
+          <span class="text-sm text-bold" id="progress-counter">0/0</span>
+        </div>
+        <div class="progress" style="height:12px;">
+          <div id="progress-bar" class="progress-bar" style="width:0%; transition:width 0.3s;"></div>
+        </div>
+        <div id="progress-detail" class="text-xs text-muted mt-2" style="max-height:120px; overflow-y:auto;"></div>
+      </div>
+      <div class="modal-footer" id="progress-footer" style="display:none;">
+        <button class="btn btn-primary" id="progress-close-btn">Tutup</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ==================================================================
+INPUT NILAI PAGE — FINAL v3
+- Opsi A: save capaian TP langsung ke backend saat "Terapkan Perubahan"
+- DOM Partial Update: TIDAK reload tabel setelah save capaian TP
+- DOM Partial Update: TIDAK reload tabel setelah simpan nilai & deskripsi
+- Textarea inline (auto-resize, min 60px, max 120px)
+- Auto-koreksi teks saat Simpan Nilai
+- Auto-focus textarea setelah modal capaian tutup
+- Tab navigation antar textarea
+================================================================== */
+(function () {
+  'use strict';
+
+  let allTeachings = [];
+  let currentPem = null;
+  let gradeData = null;
+  let isFinal = false;
+  let isAdmin = false;
+
+  // Local state untuk track deskripsi yang belum disave
+  let localDeskripsi = {}; // { id_siswa: "..." }
+  let dirtyDeskripsi = {}; // { id_siswa: true }
+
+  // ----------------------------------------------------------------
+  // AUTO-KOREKSI TEKS DESKRIPSI
+  // ----------------------------------------------------------------
+  function sanitizeDescription(text) {
+    if (!text) return '';
+    let s = String(text);
+
+    // 1. Huruf kecil setelah "mampu " dan "kemampuan "
+    s = s.replace(/(mampu\s+)([A-Z])/g, function (m, p1, p2) {
+      return p1 + p2.toLowerCase();
+    });
+    s = s.replace(/(kemampuan\s+)([A-Z])/g, function (m, p1, p2) {
+      return p1 + p2.toLowerCase();
+    });
+
+    // 2. Hapus double dot (.. atau lebih) → jadi satu dot
+    s = s.replace(/\.{2,}/g, '.');
+
+    // 3. Pastikan diakhiri dengan titik (jika ada teks)
+    if (s && !s.endsWith('.')) {
+      s = s + '.';
+    }
+
+    return s.trim();
+  }
+
+  // ----------------------------------------------------------------
+  // PROGRESS MODAL HELPER
+  // ----------------------------------------------------------------
+  const ProgressModal = {
+    _el: null,
+    _title: null,
+    _status: null,
+    _counter: null,
+    _bar: null,
+    _detail: null,
+    _footer: null,
+    _closeBtn: null,
+    
+    init: function() {
+      if (this._el) return;
+      this._el = document.getElementById('progress-modal');
+      this._title = document.getElementById('progress-title');
+      this._status = document.getElementById('progress-status');
+      this._counter = document.getElementById('progress-counter');
+      this._bar = document.getElementById('progress-bar');
+      this._detail = document.getElementById('progress-detail');
+      this._footer = document.getElementById('progress-footer');
+      this._closeBtn = document.getElementById('progress-close-btn');
+      
+      this._closeBtn.addEventListener('click', function() {
+        ProgressModal.hide();
+      });
+    },
+    
+    show: function(title) {
+      this.init();
+      this._title.textContent = title;
+      this._status.textContent = 'Memulai...';
+      this._counter.textContent = '0/0';
+      this._bar.style.width = '0%';
+      this._detail.innerHTML = '';
+      this._footer.style.display = 'none';
+      this._el.style.display = 'flex';
+      setTimeout(function() { ProgressModal._el.classList.add('open'); }, 10);
+    },
+    
+    update: function(current, total, statusText, detailHtml) {
+      const pct = total > 0 ? Math.round((current / total) * 100) : 0;
+      this._counter.textContent = current + '/' + total;
+      this._bar.style.width = pct + '%';
+      if (statusText) this._status.textContent = statusText;
+      if (detailHtml) {
+        this._detail.innerHTML += detailHtml;
+        this._detail.scrollTop = this._detail.scrollHeight;
+      }
+    },
+    
+    finish: function(successCount, failCount, total) {
+      const pct = 100;
+      this._bar.style.width = pct + '%';
+      this._counter.textContent = total + '/' + total;
+      
+      let summary = '<div class="mt-2" style="padding-top:8px; border-top:1px solid var(--color-border);">';
+      summary += '<b>Selesai:</b> ';
+      if (successCount > 0) summary += '<span class="success">' + successCount + ' berhasil</span>';
+      if (failCount > 0) summary += (successCount > 0 ? ', ' : '') + '<span class="error">' + failCount + ' gagal</span>';
+      summary += '</div>';
+      this._detail.innerHTML += summary;
+      this._detail.scrollTop = this._detail.scrollHeight;
+      
+      this._status.textContent = 'Selesai!';
+      this._footer.style.display = 'flex';
+    },
+    
+    hide: function() {
+      if (!this._el) return;
+      this._el.classList.remove('open');
+      setTimeout(function() {
+        ProgressModal._el.style.display = 'none';
+      }, 200);
+    }
+  };
+
+  // ----------------------------------------------------------------
+  // INIT
+  // ----------------------------------------------------------------
+  window.initNilaiPage = async function () {
+    isAdmin = App.session.hasRole('admin');
+    bindEvents();
+    await loadTeachings();
+  };
+
+  function bindEvents() {
+    document.getElementById('nilai-filter-ta').addEventListener('change', onTaChange);
+    document.getElementById('nilai-filter-pem').addEventListener('change', onPemChange);
+    document.getElementById('btn-save-nilai').addEventListener('click', saveAll);
+    document.getElementById('btn-bulk-generate').addEventListener('click', doBulkGenerate);
+    document.getElementById('btn-preview').addEventListener('click', openPreviewModal);
+    document.getElementById('btn-finalize').addEventListener('click', doFinalize);
+    document.getElementById('btn-reopen').addEventListener('click', doReopen);
+  }
+
+  // ----------------------------------------------------------------
+  // LOAD PEMBELAJARAN
+  // ----------------------------------------------------------------
+  async function loadTeachings() {
+    if (isAdmin) {
+      const resTA = await App.apiCall('getAcademicYears', {});
+      const taSel = document.getElementById('nilai-filter-ta');
+      document.getElementById('wrap-filter-ta').style.display = 'block';
+      taSel.innerHTML = '';
+      let activeTa = null;
+      if (resTA.success && resTA.data) {
+        resTA.data.forEach(function (t) {
+          const isActive = String(t.aktif).toUpperCase() === 'TRUE';
+          if (isActive) activeTa = t;
+          const opt = document.createElement('option');
+          opt.value = t.id_tahun_ajaran;
+          opt.textContent = t.tahun_ajaran + ' - ' + t.semester + (isActive ? ' (Aktif)' : '');
+          taSel.appendChild(opt);
+        });
+      }
+      if (activeTa) taSel.value = activeTa.id_tahun_ajaran;
+      await loadTeachingsForTa(activeTa ? activeTa.id_tahun_ajaran : '');
+    } else {
+      const res = await App.apiCall('getMyTeachings', {});
+      if (!res.success) {
+        App.toast.error('Gagal memuat pembelajaran: ' + res.message);
+        return;
+      }
+      allTeachings = res.data || [];
+      populatePemDropdown();
+    }
+  }
+
+  async function loadTeachingsForTa(idTa) {
+    const payload = { includeInactive: false };
+    if (idTa) payload.id_tahun_ajaran = idTa;
+    const res = await App.apiCall('getTeachings', payload);
+    if (!res.success) {
+      App.toast.error('Gagal memuat pembelajaran: ' + res.message);
+      return;
+    }
+    allTeachings = res.data || [];
+    populatePemDropdown();
+  }
+
+  function populatePemDropdown() {
+    const sel = document.getElementById('nilai-filter-pem');
+    sel.innerHTML = '';
+    if (allTeachings.length === 0) {
+      sel.innerHTML = '<option value="">- Tidak ada pembelajaran -</option>';
+      document.getElementById('card-empty-state').style.display = 'block';
+      document.getElementById('card-info').style.display = 'none';
+      document.getElementById('card-table').style.display = 'none';
+      return;
+    }
+    document.getElementById('card-empty-state').style.display = 'none';
+    sel.innerHTML = '<option value="">- Pilih Pembelajaran -</option>';
+    allTeachings.forEach(function (t) {
+      const opt = document.createElement('option');
+      opt.value = t.id_pembelajaran;
+      opt.textContent = t.nama_mapel + ' — ' + t.nama_kelas + ' (' + t.nama_guru + ')';
+      sel.appendChild(opt);
+    });
+    if (allTeachings.length === 1) {
+      sel.value = allTeachings[0].id_pembelajaran;
+      onPemChange();
+    }
+  }
+
+  function onTaChange() {
+    loadTeachingsForTa(document.getElementById('nilai-filter-ta').value);
+  }
+
+  function onPemChange() {
+    const id = document.getElementById('nilai-filter-pem').value;
+    if (!id) {
+      document.getElementById('card-info').style.display = 'none';
+      document.getElementById('card-table').style.display = 'none';
+      return;
+    }
+    currentPem = allTeachings.find(function (t) { return t.id_pembelajaran === id; });
+    loadGrades(id);
+  }
+
+  // ----------------------------------------------------------------
+  // LOAD GRADES
+  // ----------------------------------------------------------------
+  async function loadGrades(idPem) {
+    const elLoading = document.getElementById('nilai-loading');
+    const elTable = document.getElementById('nilai-table-wrap');
+    const elEmpty = document.getElementById('nilai-empty');
+
+    elLoading.style.display = 'block';
+    elTable.style.display = 'none';
+    elEmpty.style.display = 'none';
+    document.getElementById('card-info').style.display = 'none';
+    document.getElementById('card-table').style.display = 'block';
+
+    const res = await App.apiCall('getGrades', { id_pembelajaran: idPem });
+    elLoading.style.display = 'none';
+
+    if (!res.success) {
+      App.toast.error('Gagal memuat nilai: ' + res.message);
+      elEmpty.style.display = 'block';
+      return;
+    }
+
+    gradeData = res.data;
+    const siswaArr = gradeData.siswa || [];
+    isFinal = siswaArr.length > 0 && siswaArr.every(function (s) { return s.status === 'Final'; });
+
+    // Reset local state
+    localDeskripsi = {};
+    dirtyDeskripsi = {};
+
+    renderInfo();
+    renderTable();
+    updateActionButtons();
+  }
+
+  function renderInfo() {
+    const p = gradeData.pembelajaran || {};
+    document.getElementById('info-mapel').textContent = p.nama_mapel || '-';
+    document.getElementById('info-kelas').textContent = p.nama_kelas || '-';
+    document.getElementById('info-ta').textContent = p.tahun_ajaran || '-';
+    const siswaArr = gradeData.siswa || [];
+    document.getElementById('info-jml').textContent = siswaArr.length;
+    const dinilai = siswaArr.filter(function (s) { return String(s.nilai).trim() !== ''; }).length;
+    document.getElementById('info-dinilai').textContent = dinilai + ' / ' + siswaArr.length;
+    document.getElementById('card-info').style.display = 'block';
+  }
+
+  function renderTable() {
+    const elTbody = document.getElementById('nilai-tbody');
+    const elTable = document.getElementById('nilai-table-wrap');
+    const elEmpty = document.getElementById('nilai-empty');
+    const siswaArr = gradeData.siswa || [];
+
+    if (siswaArr.length === 0) {
+      elTable.style.display = 'none';
+      elEmpty.style.display = 'block';
+      return;
+    }
+
+    let html = '';
+    siswaArr.forEach(function (s, idx) {
+      const nilaiVal = (s.nilai === null || s.nilai === undefined || s.nilai === '') ? '' : s.nilai;
+      const disabledAttr = isFinal ? 'disabled' : '';
+
+      const capaian = s.capaian_tp || [];
+      const tercapai = capaian.filter(function (c) { return c.kategori === 'Tercapai'; }).length;
+      const belum = capaian.filter(function (c) { return c.kategori === 'Belum_Tercapai'; }).length;
+
+      const deskripsi = localDeskripsi[s.siswa.id_siswa] !== undefined
+        ? localDeskripsi[s.siswa.id_siswa]
+        : (s.deskripsi || '');
+
+      const tercapaiBadge = tercapai > 0
+        ? '<span class="badge badge-success clickable-badge" data-action="capaian" data-idx="' + idx + '" title="Klik untuk edit capaian TP">' + tercapai + ' TP</span>'
+        : '<span class="badge badge-secondary clickable-badge" data-action="capaian" data-idx="' + idx + '" title="Klik untuk edit capaian TP">0</span>';
+      const belumBadge = belum > 0
+        ? '<span class="badge badge-warning clickable-badge" data-action="capaian" data-idx="' + idx + '" title="Klik untuk edit capaian TP">' + belum + ' TP</span>'
+        : '<span class="badge badge-secondary clickable-badge" data-action="capaian" data-idx="' + idx + '" title="Klik untuk edit capaian TP">0</span>';
+
+      html += '<tr>' +
+        '<td class="text-center">' + (idx + 1) + '</td>' +
+        '<td><b>' + App.escapeHtml(s.siswa.nama_lengkap) + '</b></td>' +
+        '<td class="text-center">' +
+          '<input type="number" class="form-control nilai-input" ' +
+            'data-id-siswa="' + s.siswa.id_siswa + '" ' +
+            'min="0" max="100" step="1" value="' + nilaiVal + '" ' + disabledAttr + ' ' +
+            'style="text-align:center; width:70px;">' +
+        '</td>' +
+        '<td class="text-center">' + tercapaiBadge + '</td>' +
+        '<td class="text-center">' + belumBadge + '</td>' +
+        '<td>' +
+          '<textarea class="form-control deskripsi-textarea" ' +
+            'data-id-siswa="' + s.siswa.id_siswa + '" ' +
+            'data-id-nilai="' + (s.id_nilai || '') + '" ' +
+            'placeholder="Ketik atau generate deskripsi..." ' + disabledAttr + ' ' +
+            'style="min-height:60px; max-height:120px; resize:vertical; font-size:0.82rem; line-height:1.4;">' + App.escapeHtml(deskripsi) + '</textarea>' +
+        '</td>' +
+        '</tr>';
+    });
+
+    elTbody.innerHTML = html;
+    elTable.style.display = 'block';
+
+    // Bind badge clickable → buka modal capaian TP
+    App.qsa('.clickable-badge', elTbody).forEach(function (badge) {
+      badge.addEventListener('click', function () {
+        if (isFinal) {
+          App.toast.warning('Nilai sudah Final. Minta Admin untuk Reopen.');
+          return;
+        }
+        const idx = Number(badge.getAttribute('data-idx'));
+        openCapaianModal(siswaArr[idx]);
+      });
+    });
+
+    // Bind textarea: input handler + tab navigation
+    const textareas = App.qsa('.deskripsi-textarea', elTbody);
+    textareas.forEach(function (ta, i, arr) {
+      ta.addEventListener('input', function () {
+        const idSiswa = ta.getAttribute('data-id-siswa');
+        localDeskripsi[idSiswa] = ta.value;
+        dirtyDeskripsi[idSiswa] = true;
+      });
+      // Tab → textarea berikutnya
+      ta.addEventListener('keydown', function (e) {
+        if (e.key === 'Tab' && !e.shiftKey && i < arr.length - 1) {
+          e.preventDefault();
+          arr[i + 1].focus();
+          arr[i + 1].select();
+        }
+      });
+    });
+  }
+
+  function updateActionButtons() {
+    const btnFin = document.getElementById('btn-finalize');
+    const btnReopen = document.getElementById('btn-reopen');
+    const btnBulk = document.getElementById('btn-bulk-generate');
+    const btnSave = document.getElementById('btn-save-nilai');
+    const btnPreview = document.getElementById('btn-preview');
+    const statusEl = document.getElementById('nilai-status-badge');
+
+    if (!gradeData) {
+      btnFin.style.display = 'none';
+      btnReopen.style.display = 'none';
+      btnBulk.style.display = 'none';
+      btnPreview.style.display = 'none';
+      return;
+    }
+
+    statusEl.innerHTML = isFinal
+      ? '<span class="badge badge-final">Final — Terkunci</span>'
+      : '<span class="badge badge-draft">Draft — Dapat diedit</span>';
+
+    btnFin.style.display = isFinal ? 'none' : 'inline-flex';
+    btnReopen.style.display = (isFinal && isAdmin) ? 'inline-flex' : 'none';
+    btnBulk.style.display = isFinal ? 'none' : 'inline-flex';
+    btnPreview.style.display = 'inline-flex';
+    btnSave.disabled = isFinal;
+  }
+
+  // ----------------------------------------------------------------
+  // UPDATE BADGE PARSIAL (1 baris saja)
+  // ----------------------------------------------------------------
+  function updateBadgesInRow(idx, tercapaiCount, belumCount) {
+    const tbody = document.getElementById('nilai-tbody');
+    if (!tbody) return;
+    const row = tbody.children[idx];
+    if (!row) return;
+
+    // Kolom index: 0=No, 1=Nama, 2=Nilai, 3=Tercapai, 4=Belum, 5=Deskripsi
+    const tdTercapai = row.children[3];
+    const tdBelum = row.children[4];
+    if (!tdTercapai || !tdBelum) return;
+
+    const badgeTercapai = tdTercapai.querySelector('.clickable-badge');
+    const badgeBelum = tdBelum.querySelector('.clickable-badge');
+
+    if (badgeTercapai) {
+      if (tercapaiCount > 0) {
+        badgeTercapai.className = 'badge badge-success clickable-badge';
+        badgeTercapai.textContent = tercapaiCount + ' TP';
+      } else {
+        badgeTercapai.className = 'badge badge-secondary clickable-badge';
+        badgeTercapai.textContent = '0';
+      }
+    }
+    if (badgeBelum) {
+      if (belumCount > 0) {
+        badgeBelum.className = 'badge badge-warning clickable-badge';
+        badgeBelum.textContent = belumCount + ' TP';
+      } else {
+        badgeBelum.className = 'badge badge-secondary clickable-badge';
+        badgeBelum.textContent = '0';
+      }
+    }
+  }
+
+  // ----------------------------------------------------------------
+  // MODAL: EDIT CAPAIAN TP (OPSI A — save langsung, TANPA reload)
+  // ----------------------------------------------------------------
+  function openCapaianModal(siswaData) {
+    const tpList = gradeData.tp || [];
+    const capaian = siswaData.capaian_tp || [];
+    const capaianMap = {};
+    capaian.forEach(function (c) { capaianMap[c.id_tp] = c.kategori; });
+
+    let html = '<div class="mb-3" style="padding:10px; background:#f3f6f9; border-radius:6px;">' +
+      '<div class="d-flex justify-between align-center flex-wrap gap-2">' +
+        '<div><b>' + App.escapeHtml(siswaData.siswa.nama_lengkap) + '</b></div>' +
+        '<div>Nilai: <b>' + (siswaData.nilai !== '' ? siswaData.nilai : '-') + '</b></div>' +
+      '</div>' +
+    '</div>';
+
+    if (tpList.length === 0) {
+      html += '<p class="text-muted">Belum ada TP untuk mapel/tingkat ini. Tambahkan via menu <b>Tujuan Pembelajaran</b>.</p>';
+    } else {
+      html += '<div class="form-help mb-2" style="padding:8px; background:#e3f2fd; border-radius:4px;">' +
+        '💡 Centang <b>Tercapai</b> atau <b>Belum Tercapai</b>. Klik "Terapkan Perubahan" untuk menyimpan langsung ke server.' +
+      '</div>' +
+      '<div class="table-wrapper" style="margin-bottom:16px;">' +
+      '<table class="table table-compact">' +
+      '<thead><tr><th style="width:100px;">Kode TP</th><th>Deskripsi</th><th class="text-center" style="width:110px;">Tercapai</th><th class="text-center" style="width:130px;">Belum Tercapai</th></tr></thead>' +
+      '<tbody>';
+    tpList.forEach(function (tp) {
+      const checkedT = capaianMap[tp.id_tp] === 'Tercapai' ? 'checked' : '';
+      const checkedB = capaianMap[tp.id_tp] === 'Belum_Tercapai' ? 'checked' : '';
+      html += '<tr>' +
+        '<td><code>' + App.escapeHtml(tp.kode_tp) + '</code></td>' +
+        '<td>' + App.escapeHtml(tp.deskripsi_tp) + '</td>' +
+        '<td class="text-center"><input type="checkbox" class="tp-check" data-tp-id="' + tp.id_tp + '" data-kategori="Tercapai" ' + checkedT + '></td>' +
+        '<td class="text-center"><input type="checkbox" class="tp-check" data-tp-id="' + tp.id_tp + '" data-kategori="Belum_Tercapai" ' + checkedB + '></td>' +
+        '</tr>';
+    });
+    html += '</tbody></table></div>';
+    }
+
+    const modal = App.showModal({
+      title: 'Capaian TP — ' + siswaData.siswa.nama_lengkap,
+      size: 'lg',
+      body: html,
+      footer:
+        '<button class="btn btn-ghost" data-action="cancel">Batal</button>' +
+        '<button class="btn btn-primary" data-action="save">Terapkan Perubahan</button>'
+    });
+
+    // Mutually exclusive checkbox
+    App.qsa('.tp-check', modal.getBody()).forEach(function (cb) {
+      cb.addEventListener('change', function () {
+        if (this.checked) {
+          const tpId = this.getAttribute('data-tp-id');
+          const kategori = this.getAttribute('data-kategori');
+          const otherKategori = kategori === 'Tercapai' ? 'Belum_Tercapai' : 'Tercapai';
+          const otherCb = modal.getBody().querySelector(
+            'input.tp-check[data-tp-id="' + tpId + '"][data-kategori="' + otherKategori + '"]'
+          );
+          if (otherCb) otherCb.checked = false;
+        }
+      });
+    });
+
+    modal.getFooter().querySelector('[data-action="cancel"]').addEventListener('click', modal.close);
+    modal.getFooter().querySelector('[data-action="save"]').addEventListener('click', function () {
+      applyAndSaveCapaian(modal, siswaData);
+    });
+  }
+
+  async function applyAndSaveCapaian(modal, siswaData) {
+    const tpList = gradeData.tp || [];
+    const items = [];
+    tpList.forEach(function (tp) {
+      const checkedT = modal.getBody().querySelector(
+        'input.tp-check[data-tp-id="' + tp.id_tp + '"][data-kategori="Tercapai"]'
+      );
+      const checkedB = modal.getBody().querySelector(
+        'input.tp-check[data-tp-id="' + tp.id_tp + '"][data-kategori="Belum_Tercapai"]'
+      );
+      if (checkedT && checkedT.checked) items.push({ id_tp: tp.id_tp, kategori: 'Tercapai' });
+      if (checkedB && checkedB.checked) items.push({ id_tp: tp.id_tp, kategori: 'Belum_Tercapai' });
+    });
+
+    if (!siswaData.id_nilai) {
+      App.toast.error('Nilai belum tersimpan. Isi nilai dulu dan klik "Simpan Nilai".');
+      return;
+    }
+
+    const saveBtn = modal.getFooter().querySelector('[data-action="save"]');
+    const origText = saveBtn.textContent;
+    saveBtn.disabled = true;
+    saveBtn.innerHTML = '<span class="loading"></span> Menyimpan...';
+
+    try {
+      const res = await App.apiCall('saveCapaianTP', {
+        id_nilai: siswaData.id_nilai,
+        items: items
+      });
+
+      if (res.success) {
+        // === UPDATE MEMORY LOKAL (TANPA reload penuh) ===
+        const detail = items.map(function (it) {
+          const tp = tpList.find(function (t) { return t.id_tp === it.id_tp; });
+          return {
+            id_tp: it.id_tp,
+            kategori: it.kategori,
+            kode_tp: tp ? tp.kode_tp : '',
+            deskripsi_tp: tp ? tp.deskripsi_tp : ''
+          };
+        });
+        siswaData.capaian_tp = detail;
+
+        const idx = (gradeData.siswa || []).findIndex(function (s) {
+          return s.siswa.id_siswa === siswaData.siswa.id_siswa;
+        });
+
+        if (idx !== -1) {
+          const tercapai = detail.filter(function (c) { return c.kategori === 'Tercapai'; }).length;
+          const belum = detail.filter(function (c) { return c.kategori === 'Belum_Tercapai'; }).length;
+          updateBadgesInRow(idx, tercapai, belum);
+        }
+
+        App.toast.success('Capaian TP disimpan (' + items.length + ' TP)');
+        modal.close();
+
+        // Auto-focus textarea baris ini setelah modal tutup
+        if (idx !== -1) {
+          const tbody = document.getElementById('nilai-tbody');
+          if (tbody) {
+            const textarea = tbody.children[idx].querySelector('.deskripsi-textarea');
+            if (textarea) {
+              setTimeout(function () {
+                textarea.focus();
+                textarea.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+              }, 150);
+            }
+          }
+        }
+      } else {
+        App.toast.error(res.message);
+      }
+    } catch (e) {
+      App.toast.error('Gagal menyimpan capaian: ' + e.message);
+    } finally {
+      saveBtn.disabled = false;
+      saveBtn.textContent = origText;
+    }
+  }
+
+  // ----------------------------------------------------------------
+  // BULK GENERATE DESKRIPSI
+  // ----------------------------------------------------------------
+  async function doBulkGenerate() {
+    if (!currentPem || isFinal) return;
+    const siswaArr = gradeData.siswa || [];
+    const withNilai = siswaArr.filter(function (s) { return String(s.nilai).trim() !== ''; });
+    if (withNilai.length === 0) {
+      App.toast.warning('Belum ada siswa yang punya nilai. Isi nilai dulu.');
+      return;
+    }
+    const ok = await App.confirmDialog({
+      title: 'Generate Deskripsi Semua Siswa',
+      message: 'Generate deskripsi untuk ' + withNilai.length + ' siswa berdasarkan capaian TP yang sudah ada? Deskripsi yang sudah ada akan ditimpa.',
+      confirmText: 'Ya, Generate Semua',
+      type: 'warning'
+    });
+    if (!ok) return;
+
+    // Disable tombol
+    const btn = document.getElementById('btn-bulk-generate');
+    btn.disabled = true;
+
+    // Show progress modal
+    ProgressModal.show('⚡ Generate Deskripsi');
+    ProgressModal.update(0, withNilai.length, 'Memulai...');
+
+    let success = 0;
+    let failed = 0;
+
+    for (let i = 0; i < withNilai.length; i++) {
+      const s = withNilai[i];
+      const nama = s.siswa.nama_lengkap;
+      
+      try {
+        const res = await App.apiCall('generateDescription', { id_nilai: s.id_nilai });
+        if (res.success) {
+          localDeskripsi[s.siswa.id_siswa] = sanitizeDescription(res.data.deskripsi);
+          dirtyDeskripsi[s.siswa.id_siswa] = true;
+          success++;
+          ProgressModal.update(
+            i + 1, withNilai.length,
+            'Memproses: ' + nama,
+            '<div class="success">✓ ' + App.escapeHtml(nama) + '</div>'
+          );
+        } else {
+          failed++;
+          ProgressModal.update(
+            i + 1, withNilai.length,
+            'Gagal: ' + nama,
+            '<div class="error">✕ ' + App.escapeHtml(nama) + ': ' + App.escapeHtml(res.message) + '</div>'
+          );
+        }
+      } catch (e) {
+        failed++;
+        ProgressModal.update(
+          i + 1, withNilai.length,
+          'Error: ' + nama,
+          '<div class="error">✕ ' + App.escapeHtml(nama) + ': ' + App.escapeHtml(e.message) + '</div>'
+        );
+      }
+
+      // Delay kecil agar UI update smooth
+      if (i % 5 === 0) await new Promise(function(r) { setTimeout(r, 50); });
+    }
+
+    ProgressModal.finish(success, failed, withNilai.length);
+    btn.disabled = false;
+
+    // Render ulang tabel untuk tampilkan deskripsi baru
+    renderTable();
+  }
+
+  // ----------------------------------------------------------------
+  // SAVE ALL (nilai + deskripsi) — TANPA reload penuh
+  // ----------------------------------------------------------------
+  async function saveAll() {
+    if (!currentPem || isFinal) return;
+    const inputs = App.qsa('.nilai-input');
+    const itemsNilai = [];
+    let emptyCount = 0;
+    inputs.forEach(function (inp) {
+      const idSiswa = inp.getAttribute('data-id-siswa');
+      const val = inp.value.trim();
+      if (val === '') { emptyCount++; }
+      itemsNilai.push({ id_siswa: idSiswa, nilai: val });
+    });
+
+    // Disable tombol
+    const btn = document.getElementById('btn-save-nilai');
+    btn.disabled = true;
+
+    // Show progress modal
+    ProgressModal.show('💾 Menyimpan Nilai & Deskripsi');
+    ProgressModal.update(0, itemsNilai.length, 'Menyimpan nilai...');
+
+    try {
+      // 1. Save nilai (bulk)
+      const resNilai = await App.apiCall('saveGrade', {
+        id_pembelajaran: currentPem.id_pembelajaran,
+        items: itemsNilai
+      });
+      if (!resNilai.success) {
+        ProgressModal._status.textContent = 'Gagal!';
+        ProgressModal._detail.innerHTML = '<div class="error">✕ ' + App.escapeHtml(resNilai.message) + '</div>';
+        ProgressModal._footer.style.display = 'flex';
+        btn.disabled = false;
+        return;
+      }
+
+      // 2. Save deskripsi (satu per satu dengan progress)
+      const dirtySiswaDesc = Object.keys(dirtyDeskripsi);
+      let savedDescCount = 0;
+      let failedDescCount = 0;
+
+      ProgressModal.update(itemsNilai.length, itemsNilai.length + dirtySiswaDesc.length, 'Menyimpan deskripsi...');
+
+      for (let i = 0; i < dirtySiswaDesc.length; i++) {
+        const idSiswa = dirtySiswaDesc[i];
+        const siswaData = gradeData.siswa.find(function (s) { return s.siswa.id_siswa === idSiswa; });
+        if (!siswaData || !siswaData.id_nilai) continue;
+
+        const deskripsi = sanitizeDescription(localDeskripsi[idSiswa]);
+        const nama = siswaData.siswa.nama_lengkap;
+
+        try {
+          if (deskripsi !== '') {
+            await App.apiCall('saveDescription', {
+              id_nilai: siswaData.id_nilai,
+              deskripsi: deskripsi
+            });
+            savedDescCount++;
+            ProgressModal.update(
+              itemsNilai.length + i + 1,
+              itemsNilai.length + dirtySiswaDesc.length,
+              'Menyimpan deskripsi: ' + nama,
+              '<div class="success">✓ ' + App.escapeHtml(nama) + '</div>'
+            );
+          }
+        } catch (e) {
+          failedDescCount++;
+          ProgressModal.update(
+            itemsNilai.length + i + 1,
+            itemsNilai.length + dirtySiswaDesc.length,
+            'Gagal: ' + nama,
+            '<div class="error">✕ ' + App.escapeHtml(nama) + ': ' + App.escapeHtml(e.message) + '</div>'
+          );
+        }
+
+        if (i % 5 === 0) await new Promise(function(r) { setTimeout(r, 50); });
+      }
+
+      // 3. Update memory lokal
+      const d = resNilai.data || {};
+      if (d.saved && Array.isArray(d.saved)) {
+        d.saved.forEach(function (item) {
+          const idx = gradeData.siswa.findIndex(function (s) {
+            return s.siswa.id_siswa === item.id_siswa;
+          });
+          if (idx !== -1) {
+            gradeData.siswa[idx].nilai = item.nilai;
+            gradeData.siswa[idx].id_nilai = item.id_nilai;
+            if (localDeskripsi[item.id_siswa] !== undefined) {
+              gradeData.siswa[idx].deskripsi = localDeskripsi[item.id_siswa];
+            }
+          }
+        });
+      }
+
+      // Update counter "Sudah Dinilai"
+      const siswaArr = gradeData.siswa || [];
+      const dinilai = siswaArr.filter(function (s) { return String(s.nilai).trim() !== ''; }).length;
+      document.getElementById('info-dinilai').textContent = dinilai + ' / ' + siswaArr.length;
+
+      // Reset dirty flags
+      dirtyDeskripsi = {};
+
+      // Tampilkan hasil
+      let msg = d.total_saved + ' nilai disimpan';
+      if (savedDescCount > 0) msg += ', ' + savedDescCount + ' deskripsi';
+      if (emptyCount > 0) msg += ' (' + emptyCount + ' nilai kosong)';
+      if (failedDescCount > 0) msg += ', ' + failedDescCount + ' deskripsi gagal';
+
+      ProgressModal.finish(
+        d.total_saved + savedDescCount,
+        failedDescCount,
+        itemsNilai.length + dirtySiswaDesc.length
+      );
+      ProgressModal._detail.innerHTML += '<div class="info mt-2">' + App.escapeHtml(msg) + '</div>';
+
+    } catch (e) {
+      ProgressModal._status.textContent = 'Gagal!';
+      ProgressModal._detail.innerHTML = '<div class="error">✕ ' + App.escapeHtml(e.message) + '</div>';
+      ProgressModal._footer.style.display = 'flex';
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  // ----------------------------------------------------------------
+  // MODAL: PREVIEW MASSAL (read-only)
+  // ----------------------------------------------------------------
+  function openPreviewModal() {
+    if (!gradeData) return;
+    const siswaArr = gradeData.siswa || [];
+
+    let html = '<div class="mb-3" style="padding:10px; background:#f3f6f9; border-radius:6px;">' +
+      '<div class="text-sm text-muted">Pembelajaran</div>' +
+      '<div class="text-bold">' + App.escapeHtml(currentPem.nama_mapel) + ' — ' + App.escapeHtml(currentPem.nama_kelas) + '</div>' +
+      '<div class="text-xs text-muted mt-1">' + App.escapeHtml(currentPem.tahun_ajaran) + ' · ' + siswaArr.length + ' siswa</div>' +
+    '</div>';
+
+    html += '<div class="table-wrapper"><table class="table table-compact">' +
+      '<thead><tr>' +
+      '<th style="width:40px;">No</th>' +
+      '<th>Nama Siswa</th>' +
+      '<th style="width:70px;" class="text-center">Nilai</th>' +
+      '<th style="width:90px;" class="text-center">Tercapai</th>' +
+      '<th style="width:110px;" class="text-center">Belum</th>' +
+      '<th>Deskripsi</th>' +
+      '</tr></thead><tbody>';
+
+    siswaArr.forEach(function (s, idx) {
+      const capaian = s.capaian_tp || [];
+      const tercapai = capaian.filter(function (c) { return c.kategori === 'Tercapai'; }).length;
+      const belum = capaian.filter(function (c) { return c.kategori === 'Belum_Tercapai'; }).length;
+      const deskripsi = localDeskripsi[s.siswa.id_siswa] !== undefined
+        ? localDeskripsi[s.siswa.id_siswa]
+        : (s.deskripsi || '');
+      const deskripsiDisplay = deskripsi
+        ? (deskripsi.length > 60 ? deskripsi.substring(0, 60) + '...' : deskripsi)
+        : '<span class="text-muted text-xs"><i>-</i></span>';
+
+      html += '<tr>' +
+        '<td class="text-center">' + (idx + 1) + '</td>' +
+        '<td><b>' + App.escapeHtml(s.siswa.nama_lengkap) + '</b></td>' +
+        '<td class="text-center">' + (s.nilai !== '' ? s.nilai : '-') + '</td>' +
+        '<td class="text-center"><span class="badge badge-success">' + tercapai + '</span></td>' +
+        '<td class="text-center"><span class="badge badge-warning">' + belum + '</span></td>' +
+        '<td title="' + App.escapeHtml(deskripsi) + '" style="font-size:0.78rem;">' + deskripsiDisplay + '</td>' +
+        '</tr>';
+    });
+
+    html += '</tbody></table></div>';
+
+    App.showModal({
+      title: 'Preview — ' + currentPem.nama_mapel + ' ' + currentPem.nama_kelas,
+      size: 'xl',
+      body: html,
+      footer: '<button class="btn btn-ghost" data-action="close">Tutup</button>'
+    }).getFooter().querySelector('[data-action="close"]').addEventListener('click', function (e) {
+      e.target.closest('.modal-overlay').querySelector('.modal-close').click();
+    });
+  }
+
+  // ----------------------------------------------------------------
+  // FINALIZE
+  // ----------------------------------------------------------------
+  async function doFinalize() {
+    if (!currentPem) return;
+    const ok = await App.confirmDialog({
+      title: 'Finalisasi Nilai',
+      message: 'Finalisasi seluruh nilai di "' + currentPem.nama_mapel + ' — ' + currentPem.nama_kelas + '"? Setelah Final, nilai terkunci dan hanya Admin yang bisa reopen.',
+      confirmText: 'Ya, Finalisasi',
+      type: 'warning'
+    });
+    if (!ok) return;
+
+    const btn = document.getElementById('btn-finalize');
+    btn.disabled = true;
+
+    // Show progress modal (finalize adalah operasi atomik, jadi progress sederhana)
+    ProgressModal.show('🔒 Finalisasi Nilai');
+    ProgressModal.update(0, 1, 'Mengirim permintaan finalisasi...');
+
+    try {
+      const res = await App.apiCall('finalizeGrade', { id_pembelajaran: currentPem.id_pembelajaran });
+      
+      if (res.success) {
+        ProgressModal.update(1, 1, 'Berhasil!');
+        ProgressModal._detail.innerHTML = '<div class="success">✓ ' + App.escapeHtml(res.message) + '</div>';
+        ProgressModal.finish(1, 0, 1);
+        
+        // Reload data untuk update status
+        setTimeout(function() {
+          ProgressModal.hide();
+          loadGrades(currentPem.id_pembelajaran);
+        }, 1500);
+      } else {
+        ProgressModal._status.textContent = 'Gagal!';
+        ProgressModal._detail.innerHTML = '<div class="error">✕ ' + App.escapeHtml(res.message) + '</div>';
+        ProgressModal._footer.style.display = 'flex';
+      }
+    } catch (e) {
+      ProgressModal._status.textContent = 'Gagal!';
+      ProgressModal._detail.innerHTML = '<div class="error">✕ ' + App.escapeHtml(e.message) + '</div>';
+      ProgressModal._footer.style.display = 'flex';
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
+  // ----------------------------------------------------------------
+  // REOPEN (ADMIN ONLY)
+  // ----------------------------------------------------------------
+  async function doReopen() {
+    if (!currentPem || !isAdmin) return;
+    const ok = await App.confirmDialog({
+      title: 'Reopen Nilai',
+      message: 'Buka kembali nilai "' + currentPem.nama_mapel + ' — ' + currentPem.nama_kelas + '" dari Final ke Draft? Nilai tetap tersimpan.',
+      confirmText: 'Ya, Reopen',
+      type: 'warning'
+    });
+    if (!ok) return;
+
+    const btn = document.getElementById('btn-reopen');
+    const loader = document.getElementById('load-reopen');
+    btn.disabled = true;
+    loader.classList.remove('d-none');
+
+    const res = await App.apiCall('reopenGrade', { id_pembelajaran: currentPem.id_pembelajaran });
+    btn.disabled = false;
+    loader.classList.add('d-none');
+
+    if (res.success) {
+      App.toast.success('Nilai dibuka kembali ke Draft');
+      await loadGrades(currentPem.id_pembelajaran);
+    } else {
+      App.toast.error(res.message);
+    }
+  }
+
+})();
+</script>

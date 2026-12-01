@@ -1,0 +1,451 @@
+<!-- ============================================================ -->
+<!-- pages/kehadiran.html                                          -->
+<!-- ============================================================ -->
+<div data-init="initKehadiranPage">
+  <div class="page-header">
+    <div>
+      <h2>Kehadiran Siswa</h2>
+      <div class="subtitle">Input rekap kehadiran (Sakit, Izin, Alpha) per kelas</div>
+    </div>
+    <div class="header-actions">
+      <button class="btn btn-primary" id="btn-save-kehadiran">
+        <span class="loading d-none" id="load-save-kehadiran"></span>
+        💾 Simpan Kehadiran
+      </button>
+    </div>
+  </div>
+
+  <!-- FILTER -->
+  <div class="card">
+    <div class="card-body">
+      <div class="form-row-3">
+        <div class="form-group" id="wrap-filter-ta" style="display:none;">
+          <label class="form-label">Tahun Ajaran</label>
+          <select id="kh-filter-ta" class="form-control">
+            <option value="">Memuat...</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Kelas <span class="required">*</span></label>
+          <select id="kh-filter-kelas" class="form-control">
+            <option value="">Memuat...</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Status</label>
+          <div id="kh-status-badge" class="mt-2">
+            <span class="badge badge-secondary">-</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- INFO KELAS -->
+  <div class="card" id="card-info" style="display:none;">
+    <div class="card-body">
+      <div class="d-flex gap-4 flex-wrap">
+        <div>
+          <div class="text-sm text-muted">Kelas</div>
+          <div class="text-lg text-bold" id="info-kelas">-</div>
+        </div>
+        <div>
+          <div class="text-sm text-muted">Tahun Ajaran</div>
+          <div class="text-lg text-bold" id="info-ta">-</div>
+        </div>
+        <div>
+          <div class="text-sm text-muted">Jumlah Siswa</div>
+          <div class="text-lg text-bold" id="info-jml">-</div>
+        </div>
+        <div>
+          <div class="text-sm text-muted">Total Sakit</div>
+          <div class="text-lg text-bold" id="info-sakit">0</div>
+        </div>
+        <div>
+          <div class="text-sm text-muted">Total Izin</div>
+          <div class="text-lg text-bold" id="info-izin">0</div>
+        </div>
+        <div>
+          <div class="text-sm text-muted">Total Alpha</div>
+          <div class="text-lg text-bold" id="info-alpha">0</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- TABEL KEHADIRAN -->
+  <div class="card" id="card-table" style="display:none;">
+    <div class="card-body">
+      <div class="form-help mb-3" style="padding:8px; background:#e3f2fd; border-radius:4px;">
+        💡 Masukkan angka kehadiran per siswa. Klik <b>💾 Simpan Kehadiran</b> untuk menyimpan seluruh kelas sekaligus.
+      </div>
+      <div id="kh-loading" class="text-center" style="padding:40px;">
+        <div class="loading loading-dark" style="width:24px;height:24px;border-width:2px;"></div>
+      </div>
+      <div id="kh-table-wrap" class="table-wrapper" style="display:none;">
+        <table class="table">
+          <thead>
+            <tr>
+              <th style="width:40px;">No</th>
+              <th>Nama Siswa</th>
+              <th style="width:80px;">NIS</th>
+              <th style="width:100px;" class="text-center">Sakit</th>
+              <th style="width:100px;" class="text-center">Izin</th>
+              <th style="width:100px;" class="text-center">Alpha</th>
+              <th style="width:100px;" class="text-center">Total Absen</th>
+            </tr>
+          </thead>
+          <tbody id="kh-tbody"></tbody>
+        </table>
+      </div>
+      <div id="kh-empty" style="display:none;" class="table-empty">
+        Tidak ada siswa aktif di kelas ini.
+      </div>
+    </div>
+  </div>
+
+  <!-- EMPTY STATE -->
+  <div class="card" id="card-empty-state" style="display:none;">
+    <div class="card-body text-center" style="padding:40px;">
+      <p class="text-muted mb-2">Belum ada kelas yang dapat Anda kelola.</p>
+      <p class="text-sm text-muted">Pastikan Anda sudah di-mapping sebagai <b>wali kelas</b> via menu <b>Mapping Wali Kelas</b>.</p>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ==================================================================
+KEHADIRAN PAGE
+- Admin: pilih TA + kelas
+- Wali kelas: otomatis ke kelasnya (TA aktif)
+- Inline edit Sakit/Izin/Alpha, simpan bulk
+================================================================== */
+(function () {
+  'use strict';
+
+  let allClasses = [];
+  let allTA = [];
+  let currentKelas = null;
+  let currentTA = null;
+  let attendanceData = null;
+  let isAdmin = false;
+
+  // ----------------------------------------------------------------
+  // INIT
+  // ----------------------------------------------------------------
+  window.initKehadiranPage = async function () {
+    isAdmin = App.session.hasRole('admin');
+    bindEvents();
+    await loadReferences();
+    await initDefaultSelection();
+  };
+
+  function bindEvents() {
+    document.getElementById('kh-filter-ta').addEventListener('change', onTaChange);
+    document.getElementById('kh-filter-kelas').addEventListener('change', onKelasChange);
+    document.getElementById('btn-save-kehadiran').addEventListener('click', saveAll);
+  }
+
+  // ----------------------------------------------------------------
+  // LOAD REFERENCES
+  // ----------------------------------------------------------------
+  async function loadReferences() {
+    const [resTA, resKelas] = await Promise.all([
+      App.apiCall('getAcademicYears', {}),
+      App.apiCall('getClasses', { includeInactive: false })
+    ]);
+
+    if (resTA.success) allTA = resTA.data || [];
+    if (resKelas.success) allClasses = resKelas.data || [];
+
+    populateTADropdown();
+    populateKelasDropdown();
+  }
+
+  function populateTADropdown() {
+    if (!isAdmin) return;
+    const sel = document.getElementById('kh-filter-ta');
+    document.getElementById('wrap-filter-ta').style.display = 'block';
+    sel.innerHTML = '';
+    let activeTa = null;
+    allTA.forEach(function (t) {
+      const isActive = String(t.aktif).toUpperCase() === 'TRUE';
+      if (isActive) activeTa = t;
+      const opt = document.createElement('option');
+      opt.value = t.id_tahun_ajaran;
+      opt.textContent = t.tahun_ajaran + ' - ' + t.semester + (isActive ? ' (Aktif)' : '');
+      sel.appendChild(opt);
+    });
+    if (activeTa) sel.value = activeTa.id_tahun_ajaran;
+  }
+
+  function populateKelasDropdown() {
+    const sel = document.getElementById('kh-filter-kelas');
+    sel.innerHTML = '';
+
+    if (isAdmin) {
+      // Admin: semua kelas
+      sel.innerHTML = '<option value="">- Pilih Kelas -</option>';
+      allClasses.forEach(function (k) {
+        const opt = document.createElement('option');
+        opt.value = k.id_kelas;
+        opt.textContent = k.nama_kelas;
+        sel.appendChild(opt);
+      });
+    } else {
+      // Wali kelas: hanya kelas yang diampu
+      // Kita tampilkan placeholder dulu, nanti diisi setelah load MyHomeroom
+    }
+  }
+
+  async function initDefaultSelection() {
+    if (isAdmin) {
+      // Admin: default ke TA aktif, kelas kosong (user pilih manual)
+      const taSel = document.getElementById('kh-filter-ta');
+      if (taSel.value) {
+        currentTA = allTA.find(function (t) { return t.id_tahun_ajaran === taSel.value; });
+      }
+    } else {
+      // Wali kelas: load kelas yang diampu
+      const res = await App.apiCall('getMyHomeroomClass', {});
+      if (res.success && res.data && res.data.length > 0) {
+        const sel = document.getElementById('kh-filter-kelas');
+        sel.innerHTML = '';
+        res.data.forEach(function (w) {
+          const opt = document.createElement('option');
+          opt.value = w.id_kelas;
+          opt.textContent = w.nama_kelas;
+          sel.appendChild(opt);
+        });
+        // Auto-select kelas pertama
+        sel.value = res.data[0].id_kelas;
+        currentTA = allTA.find(function (t) { return String(t.aktif).toUpperCase() === 'TRUE'; });
+        onKelasChange();
+      } else {
+        document.getElementById('card-empty-state').style.display = 'block';
+        document.getElementById('card-info').style.display = 'none';
+        document.getElementById('card-table').style.display = 'none';
+      }
+    }
+  }
+
+  function onTaChange() {
+    const taSel = document.getElementById('kh-filter-ta');
+    currentTA = allTA.find(function (t) { return t.id_tahun_ajaran === taSel.value; });
+    // Reset kelas selection
+    document.getElementById('kh-filter-kelas').value = '';
+    document.getElementById('card-info').style.display = 'none';
+    document.getElementById('card-table').style.display = 'none';
+  }
+
+  function onKelasChange() {
+    const idKelas = document.getElementById('kh-filter-kelas').value;
+    if (!idKelas) {
+      document.getElementById('card-info').style.display = 'none';
+      document.getElementById('card-table').style.display = 'none';
+      return;
+    }
+    currentKelas = allClasses.find(function (k) { return k.id_kelas === idKelas; });
+    loadAttendance();
+  }
+
+  // ----------------------------------------------------------------
+  // LOAD ATTENDANCE
+  // ----------------------------------------------------------------
+  async function loadAttendance() {
+    if (!currentKelas) return;
+
+    const elLoading = document.getElementById('kh-loading');
+    const elTable = document.getElementById('kh-table-wrap');
+    const elEmpty = document.getElementById('kh-empty');
+
+    elLoading.style.display = 'block';
+    elTable.style.display = 'none';
+    elEmpty.style.display = 'none';
+    document.getElementById('card-info').style.display = 'none';
+    document.getElementById('card-table').style.display = 'block';
+
+    const payload = { id_kelas: currentKelas.id_kelas };
+    if (currentTA) payload.id_tahun_ajaran = currentTA.id_tahun_ajaran;
+
+    const res = await App.apiCall('getAttendance', payload);
+    elLoading.style.display = 'none';
+
+    if (!res.success) {
+      App.toast.error('Gagal memuat kehadiran: ' + res.message);
+      elEmpty.style.display = 'block';
+      return;
+    }
+
+    attendanceData = res.data;
+    renderInfo();
+    renderTable();
+    updateStatusBadge();
+  }
+
+  function renderInfo() {
+    if (!attendanceData) return;
+    const k = attendanceData.kelas || {};
+    const ta = attendanceData.tahun_ajaran || {};
+    const siswaArr = attendanceData.siswa || [];
+
+    document.getElementById('info-kelas').textContent = k.nama_kelas || '-';
+    document.getElementById('info-ta').textContent = (ta.tahun_ajaran || '') + ' ' + (ta.semester || '');
+    document.getElementById('info-jml').textContent = siswaArr.length;
+
+    let totalSakit = 0, totalIzin = 0, totalAlpha = 0;
+    siswaArr.forEach(function (s) {
+      totalSakit += Number(s.sakit) || 0;
+      totalIzin += Number(s.izin) || 0;
+      totalAlpha += Number(s.alpha) || 0;
+    });
+    document.getElementById('info-sakit').textContent = totalSakit;
+    document.getElementById('info-izin').textContent = totalIzin;
+    document.getElementById('info-alpha').textContent = totalAlpha;
+
+    document.getElementById('card-info').style.display = 'block';
+  }
+
+  function renderTable() {
+    const elTbody = document.getElementById('kh-tbody');
+    const elTable = document.getElementById('kh-table-wrap');
+    const elEmpty = document.getElementById('kh-empty');
+    const siswaArr = (attendanceData && attendanceData.siswa) || [];
+
+    if (siswaArr.length === 0) {
+      elTable.style.display = 'none';
+      elEmpty.style.display = 'block';
+      return;
+    }
+
+    let html = '';
+    siswaArr.forEach(function (s, idx) {
+      const sakit = Number(s.sakit) || 0;
+      const izin = Number(s.izin) || 0;
+      const alpha = Number(s.alpha) || 0;
+      const total = sakit + izin + alpha;
+
+      html += '<tr>' +
+        '<td class="text-center">' + (idx + 1) + '</td>' +
+        '<td><b>' + App.escapeHtml(s.siswa.nama_lengkap) + '</b></td>' +
+        '<td class="text-center">' + App.escapeHtml(s.siswa.nis || '-') + '</td>' +
+        '<td class="text-center">' +
+          '<input type="number" class="form-control kh-input" ' +
+            'data-id-siswa="' + s.siswa.id_siswa + '" data-field="sakit" ' +
+            'min="0" value="' + sakit + '" ' +
+            'style="text-align:center; width:70px;">' +
+        '</td>' +
+        '<td class="text-center">' +
+          '<input type="number" class="form-control kh-input" ' +
+            'data-id-siswa="' + s.siswa.id_siswa + '" data-field="izin" ' +
+            'min="0" value="' + izin + '" ' +
+            'style="text-align:center; width:70px;">' +
+        '</td>' +
+        '<td class="text-center">' +
+          '<input type="number" class="form-control kh-input" ' +
+            'data-id-siswa="' + s.siswa.id_siswa + '" data-field="alpha" ' +
+            'min="0" value="' + alpha + '" ' +
+            'style="text-align:center; width:70px;">' +
+        '</td>' +
+        '<td class="text-center"><b class="kh-total" data-id-siswa="' + s.siswa.id_siswa + '">' + total + '</b></td>' +
+        '</tr>';
+    });
+
+    elTbody.innerHTML = html;
+    elTable.style.display = 'block';
+
+    // Bind input change → update total row
+    App.qsa('.kh-input', elTbody).forEach(function (inp) {
+      inp.addEventListener('input', function () {
+        const val = Math.max(0, parseInt(inp.value) || 0);
+        inp.value = val;
+        updateTotalRow(inp.getAttribute('data-id-siswa'));
+        updateInfoTotals();
+      });
+    });
+  }
+
+  function updateTotalRow(idSiswa) {
+    const sakit = document.querySelector('.kh-input[data-id-siswa="' + idSiswa + '"][data-field="sakit"]');
+    const izin = document.querySelector('.kh-input[data-id-siswa="' + idSiswa + '"][data-field="izin"]');
+    const alpha = document.querySelector('.kh-input[data-id-siswa="' + idSiswa + '"][data-field="alpha"]');
+    const totalEl = document.querySelector('.kh-total[data-id-siswa="' + idSiswa + '"]');
+    if (sakit && izin && alpha && totalEl) {
+      const t = (parseInt(sakit.value) || 0) + (parseInt(izin.value) || 0) + (parseInt(alpha.value) || 0);
+      totalEl.textContent = t;
+    }
+  }
+
+  function updateInfoTotals() {
+    let totalSakit = 0, totalIzin = 0, totalAlpha = 0;
+    App.qsa('.kh-input').forEach(function (inp) {
+      const val = parseInt(inp.value) || 0;
+      const field = inp.getAttribute('data-field');
+      if (field === 'sakit') totalSakit += val;
+      else if (field === 'izin') totalIzin += val;
+      else if (field === 'alpha') totalAlpha += val;
+    });
+    document.getElementById('info-sakit').textContent = totalSakit;
+    document.getElementById('info-izin').textContent = totalIzin;
+    document.getElementById('info-alpha').textContent = totalAlpha;
+  }
+
+  function updateStatusBadge() {
+    const el = document.getElementById('kh-status-badge');
+    if (!attendanceData) {
+      el.innerHTML = '<span class="badge badge-secondary">-</span>';
+      return;
+    }
+    const siswaArr = attendanceData.siswa || [];
+    const hasData = siswaArr.some(function (s) {
+      return (Number(s.sakit) || 0) > 0 || (Number(s.izin) || 0) > 0 || (Number(s.alpha) || 0) > 0;
+    });
+    el.innerHTML = hasData
+      ? '<span class="badge badge-info">Ada Data</span>'
+      : '<span class="badge badge-secondary">Belum Ada Data</span>';
+  }
+
+  // ----------------------------------------------------------------
+  // SAVE ALL
+  // ----------------------------------------------------------------
+  async function saveAll() {
+    if (!currentKelas || !attendanceData) return;
+
+    const inputs = App.qsa('.kh-input');
+    const grouped = {};
+    inputs.forEach(function (inp) {
+      const idSiswa = inp.getAttribute('data-id-siswa');
+      const field = inp.getAttribute('data-field');
+      const val = Math.max(0, parseInt(inp.value) || 0);
+      if (!grouped[idSiswa]) grouped[idSiswa] = { id_siswa: idSiswa, sakit: 0, izin: 0, alpha: 0 };
+      grouped[idSiswa][field] = val;
+    });
+
+    const items = Object.keys(grouped).map(function (k) { return grouped[k]; });
+
+    const btn = document.getElementById('btn-save-kehadiran');
+    const loader = document.getElementById('load-save-kehadiran');
+    btn.disabled = true;
+    loader.classList.remove('d-none');
+
+    const payload = {
+      id_kelas: currentKelas.id_kelas,
+      items: items
+    };
+    if (currentTA) payload.id_tahun_ajaran = currentTA.id_tahun_ajaran;
+
+    const res = await App.apiCall('saveAttendance', payload);
+    btn.disabled = false;
+    loader.classList.add('d-none');
+
+    if (res.success) {
+      const d = res.data || {};
+      App.toast.success((d.total_saved || items.length) + ' data kehadiran disimpan');
+      await loadAttendance();
+    } else {
+      App.toast.error(res.message);
+    }
+  }
+
+})();
+</script>

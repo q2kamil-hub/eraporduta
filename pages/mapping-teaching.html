@@ -1,0 +1,598 @@
+<!-- ============================================================ -->
+<!-- pages/mapping-teaching.html                                   -->
+<!-- ============================================================ -->
+<div data-init="initMappingTeachingPage">
+  <div class="page-header">
+    <div>
+      <h2>Mapping Guru & Mata Pelajaran</h2>
+      <div class="subtitle">Tugaskan guru untuk mengajar mata pelajaran tertentu di kelas tertentu</div>
+    </div>
+    <div class="header-actions">
+      <button class="btn btn-primary" id="btn-add-teaching">+ Tambah Mapping</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-body">
+      <div class="d-flex gap-2 flex-wrap align-center mb-2">
+        <select id="teaching-filter-ta" class="form-control" style="max-width:260px;">
+          <option value="">Memuat Tahun Ajaran...</option>
+        </select>
+        <input type="text" id="teaching-search" class="form-control"
+               placeholder="🔍 Cari guru, mapel, atau kelas..." style="max-width:260px;">
+        <select id="teaching-filter-guru" class="form-control" style="max-width:200px;">
+          <option value="">Semua Guru</option>
+        </select>
+        <select id="teaching-filter-mapel" class="form-control" style="max-width:180px;">
+          <option value="">Semua Mapel</option>
+        </select>
+        <select id="teaching-filter-kelas" class="form-control" style="max-width:140px;">
+          <option value="">Semua Kelas</option>
+        </select>
+      </div>
+      <div class="d-flex gap-2 flex-wrap align-center mb-3">
+        <label class="form-check" style="margin:0;">
+          <input type="checkbox" id="teaching-show-inactive">
+          <span class="text-sm">Tampilkan nonaktif</span>
+        </label>
+        <span class="text-sm text-muted flex-1" style="text-align:right;">
+          Total: <b id="teaching-count">0</b>
+        </span>
+        <select id="teaching-page-size" class="form-control" style="max-width:90px;">
+          <option value="10">10</option>
+          <option value="25" selected>25</option>
+          <option value="50">50</option>
+          <option value="100">100</option>
+        </select>
+      </div>
+
+      <div id="teaching-loading" class="text-center" style="padding:40px;">
+        <div class="loading loading-dark" style="width:24px;height:24px;border-width:2px;"></div>
+      </div>
+
+      <div id="teaching-table-wrap" class="table-wrapper" style="display:none;">
+        <table class="table">
+          <thead>
+            <tr>
+              <th style="width:50px;">No</th>
+              <th>Guru</th>
+              <th>Mata Pelajaran</th>
+              <th>Kelas</th>
+              <th style="width:100px;">Status</th>
+              <th style="width:150px;" class="text-center">Aksi</th>
+            </tr>
+          </thead>
+          <tbody id="teaching-tbody"></tbody>
+        </table>
+      </div>
+
+      <div id="teaching-empty" style="display:none;" class="table-empty">
+        Belum ada data mapping pembelajaran.
+      </div>
+      <div id="teaching-pagination" class="pagination-bar" style="display:none;">
+        <span class="text-sm text-muted" id="pagination-info">Menampilkan 0-0 dari 0</span>
+        <div class="pagination-controls">
+          <button type="button" class="btn btn-sm btn-outline btn-pagination" id="btn-first-page" title="Halaman Pertama">«</button>
+          <button type="button" class="btn btn-sm btn-outline btn-pagination" id="btn-prev-page" title="Sebelumnya">‹</button>
+          <span class="text-sm px-2">Halaman <b id="page-current">1</b> dari <b id="page-total">1</b></span>
+          <button type="button" class="btn btn-sm btn-outline btn-pagination" id="btn-next-page" title="Berikutnya">›</button>
+          <button type="button" class="btn btn-sm btn-outline btn-pagination" id="btn-last-page" title="Halaman Terakhir">»</button>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ==================================================================
+MAPPING TEACHING PAGE — dengan Filter & Pagination
+================================================================== */
+(function () {
+  'use strict';
+  let allTeachings = [];
+  let allTeachers = [];
+  let allSubjects = [];
+  let allClasses = [];
+  let allTA = [];
+
+  // State filter
+  let currentFilter = {
+    id_tahun_ajaran: '',
+    search: '',
+    id_guru: '',
+    id_mapel: '',
+    id_kelas: '',
+    includeInactive: false
+  };
+
+  // State pagination
+  let currentPage = 1;
+  let pageSize = 25;
+  let filteredData = [];
+
+  // ----------------------------------------------------------------
+  // LOAD REFERENCES
+  // ----------------------------------------------------------------
+  async function loadReferences() {
+    const [resTA, resGuru, resMapel, resKelas] = await Promise.all([
+      App.apiCall('getAcademicYears', {}),
+      App.apiCall('getTeachers', { includeInactive: false }),
+      App.apiCall('getSubjects', { includeInactive: false }),
+      App.apiCall('getClasses', { includeInactive: false })
+    ]);
+    if (resTA.success) allTA = resTA.data || [];
+    if (resGuru.success) allTeachers = resGuru.data || [];
+    if (resMapel.success) allSubjects = resMapel.data || [];
+    if (resKelas.success) allClasses = resKelas.data || [];
+    populateTADropdown();
+    populateFilterDropdowns();
+  }
+
+  function populateTADropdown() {
+    const sel = document.getElementById('teaching-filter-ta');
+    sel.innerHTML = '<option value="">Semua Tahun Ajaran</option>';
+    let activeTA = allTA.find(function (t) { return String(t.aktif).toUpperCase() === 'TRUE'; });
+    allTA.forEach(function (t) {
+      const opt = document.createElement('option');
+      opt.value = t.id_tahun_ajaran;
+      opt.textContent = t.tahun_ajaran + ' - ' + t.semester + (String(t.aktif).toUpperCase() === 'TRUE' ? ' (Aktif)' : '');
+      sel.appendChild(opt);
+    });
+    if (activeTA) {
+      sel.value = activeTA.id_tahun_ajaran;
+      currentFilter.id_tahun_ajaran = activeTA.id_tahun_ajaran;
+    }
+  }
+
+  function populateFilterDropdowns() {
+    // Dropdown Guru
+    const selGuru = document.getElementById('teaching-filter-guru');
+    selGuru.innerHTML = '<option value="">Semua Guru</option>';
+    allTeachers.slice().sort(function (a, b) {
+      return a.nama.localeCompare(b.nama);
+    }).forEach(function (g) {
+      const nama = [g.gelar_depan, g.nama, g.gelar_belakang].filter(Boolean).join(' ').trim();
+      const opt = document.createElement('option');
+      opt.value = g.id_guru;
+      opt.textContent = nama;
+      selGuru.appendChild(opt);
+    });
+
+    // Dropdown Mapel
+    const selMapel = document.getElementById('teaching-filter-mapel');
+    selMapel.innerHTML = '<option value="">Semua Mapel</option>';
+    allSubjects.slice().sort(function (a, b) {
+      return a.nama_mapel.localeCompare(b.nama_mapel);
+    }).forEach(function (m) {
+      const opt = document.createElement('option');
+      opt.value = m.id_mapel;
+      opt.textContent = m.nama_mapel + ' (' + m.singkatan + ')';
+      selMapel.appendChild(opt);
+    });
+
+    // Dropdown Kelas
+    const selKelas = document.getElementById('teaching-filter-kelas');
+    selKelas.innerHTML = '<option value="">Semua Kelas</option>';
+    allClasses.slice().sort(function (a, b) {
+      const ta = Number(a.tingkat) || 0;
+      const tb = Number(b.tingkat) || 0;
+      if (ta !== tb) return ta - tb;
+      return a.nama_kelas.localeCompare(b.nama_kelas);
+    }).forEach(function (k) {
+      const opt = document.createElement('option');
+      opt.value = k.id_kelas;
+      opt.textContent = k.nama_kelas;
+      selKelas.appendChild(opt);
+    });
+  }
+
+  // ----------------------------------------------------------------
+  // LOAD DATA
+  // ----------------------------------------------------------------
+  async function loadData() {
+    const elLoading = document.getElementById('teaching-loading');
+    const elTable = document.getElementById('teaching-table-wrap');
+    const elEmpty = document.getElementById('teaching-empty');
+    elLoading.style.display = 'block';
+    elTable.style.display = 'none';
+    elEmpty.style.display = 'none';
+    document.getElementById('teaching-pagination').style.display = 'none';
+
+    const payload = { includeInactive: currentFilter.includeInactive };
+    if (currentFilter.id_tahun_ajaran) {
+      payload.id_tahun_ajaran = currentFilter.id_tahun_ajaran;
+    }
+    const res = await App.apiCall('getTeachings', payload);
+    elLoading.style.display = 'none';
+    if (!res.success) {
+      App.toast.error('Gagal memuat mapping: ' + res.message);
+      elEmpty.style.display = 'block';
+      return;
+    }
+    allTeachings = res.data || [];
+    currentPage = 1;
+    applyFilters();
+  }
+
+  // ----------------------------------------------------------------
+  // FILTER (CLIENT-SIDE)
+  // ----------------------------------------------------------------
+  function applyFilters() {
+    const q = currentFilter.search.toLowerCase().trim();
+    filteredData = allTeachings.filter(function (t) {
+      if (currentFilter.id_guru && t.id_guru !== currentFilter.id_guru) return false;
+      if (currentFilter.id_mapel && t.id_mapel !== currentFilter.id_mapel) return false;
+      if (currentFilter.id_kelas && t.id_kelas !== currentFilter.id_kelas) return false;
+      if (q) {
+        const haystack = [
+          t.nama_guru || '',
+          t.nama_mapel || '',
+          t.singkatan_mapel || '',
+          t.nama_kelas || ''
+        ].join(' ').toLowerCase();
+        if (haystack.indexOf(q) === -1) return false;
+      }
+      return true;
+    });
+    renderTable();
+  }
+
+  // ----------------------------------------------------------------
+  // RENDER TABLE + PAGINATION
+  // ----------------------------------------------------------------
+  function renderTable() {
+    const elTbody = document.getElementById('teaching-tbody');
+    const elTable = document.getElementById('teaching-table-wrap');
+    const elEmpty = document.getElementById('teaching-empty');
+    const elCount = document.getElementById('teaching-count');
+    const elPagination = document.getElementById('teaching-pagination');
+
+    const total = filteredData.length;
+    elCount.textContent = total;
+
+    if (total === 0) {
+      elTable.style.display = 'none';
+      elEmpty.style.display = 'block';
+      elPagination.style.display = 'none';
+      return;
+    }
+
+    // Hitung batas halaman
+    const totalPages = Math.max(1, Math.ceil(total / pageSize));
+    if (currentPage > totalPages) currentPage = totalPages;
+    if (currentPage < 1) currentPage = 1;
+
+    const startIndex = (currentPage - 1) * pageSize;
+    const endIndex = Math.min(startIndex + pageSize, total);
+    const pageData = filteredData.slice(startIndex, endIndex);
+
+    // Render rows
+    let html = '';
+    pageData.forEach(function (t, idx) {
+      const statusBadge = t.aktif
+        ? '<span class="badge badge-success">Aktif</span>'
+        : '<span class="badge badge-danger">Nonaktif</span>';
+      html += '<tr>' +
+        '<td class="text-center">' + (startIndex + idx + 1) + '</td>' +
+        '<td>' + App.escapeHtml(t.nama_guru || '-') + '</td>' +
+        '<td>' + App.escapeHtml(t.nama_mapel || '-') + ' <span class="text-muted text-xs">(' + App.escapeHtml(t.singkatan_mapel || '') + ')</span></td>' +
+        '<td><b>' + App.escapeHtml(t.nama_kelas || '-') + '</b></td>' +
+        '<td>' + statusBadge + '</td>' +
+        '<td class="text-center">' +
+        (t.aktif
+          ? '<button class="btn btn-outline btn-sm" data-action="edit" data-id="' + t.id_pembelajaran + '">Edit</button> ' +
+            '<button class="btn btn-danger btn-sm" data-action="delete" data-id="' + t.id_pembelajaran + '">Nonaktifkan</button>'
+          : '<button class="btn btn-warning btn-sm" data-action="reactivate" data-id="' + t.id_pembelajaran + '">Aktifkan</button>') +
+        '</td>' +
+        '</tr>';
+    });
+    elTbody.innerHTML = html;
+    elTable.style.display = 'block';
+    elEmpty.style.display = 'none';
+
+    // Bind aksi
+    App.qsa('[data-action]', elTbody).forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        const action = btn.getAttribute('data-action');
+        const id = btn.getAttribute('data-id');
+        const teaching = allTeachings.find(function (t) { return t.id_pembelajaran === id; });
+        if (!teaching) return;
+        if (action === 'edit') openEditModal(teaching);
+        else if (action === 'delete') confirmDelete(teaching);
+        else if (action === 'reactivate') confirmReactivate(teaching);
+      });
+    });
+
+    // Render pagination
+    renderPagination(total, totalPages, startIndex, endIndex);
+  }
+
+  function renderPagination(total, totalPages, startIndex, endIndex) {
+    const elPagination = document.getElementById('teaching-pagination');
+    if (totalPages <= 1) {
+      elPagination.style.display = 'none';
+      return;
+    }
+    elPagination.style.display = 'flex';
+
+    document.getElementById('pagination-info').textContent =
+      'Menampilkan ' + (startIndex + 1) + '–' + endIndex + ' dari ' + total + ' data';
+    document.getElementById('page-current').textContent = currentPage;
+    document.getElementById('page-total').textContent = totalPages;
+
+    document.getElementById('btn-first-page').disabled = (currentPage === 1);
+    document.getElementById('btn-prev-page').disabled = (currentPage === 1);
+    document.getElementById('btn-next-page').disabled = (currentPage === totalPages);
+    document.getElementById('btn-last-page').disabled = (currentPage === totalPages);
+  }
+
+  function goToPage(page) {
+    const totalPages = Math.max(1, Math.ceil(filteredData.length / pageSize));
+    if (page < 1 || page > totalPages) return;
+    currentPage = page;
+    renderTable();
+    // Scroll ke atas tabel agar user lihat data baru
+    const tableWrap = document.getElementById('teaching-table-wrap');
+    if (tableWrap) tableWrap.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+
+  // ----------------------------------------------------------------
+  // ACTIONS
+  // ----------------------------------------------------------------
+  async function confirmDelete(teaching) {
+    const ok = await App.confirmDialog({
+      title: 'Nonaktifkan Mapping',
+      message: 'Yakin menonaktifkan mapping "' + teaching.nama_guru + ' mengajar ' + teaching.nama_mapel + ' di kelas ' + teaching.nama_kelas + '"?',
+      confirmText: 'Ya, Nonaktifkan',
+      type: 'danger'
+    });
+    if (!ok) return;
+
+    const res = await App.apiCall('deleteTeaching', { id_pembelajaran: teaching.id_pembelajaran });
+    if (res.success) {
+      App.toast.success('Mapping dinonaktifkan');
+      loadData();
+    } else {
+      App.toast.error(res.message);
+    }
+  }
+
+  async function confirmReactivate(teaching) {
+    const ok = await App.confirmDialog({
+      title: 'Aktifkan Kembali',
+      message: 'Aktifkan kembali mapping ini?',
+      confirmText: 'Ya, Aktifkan',
+      type: 'info'
+    });
+    if (!ok) return;
+
+    const res = await App.apiCall('updateTeaching', {
+      id_pembelajaran: teaching.id_pembelajaran,
+      aktif: 'TRUE'
+    });
+    if (res.success) {
+      App.toast.success('Mapping diaktifkan kembali');
+      loadData();
+    } else {
+      App.toast.error(res.message);
+    }
+  }
+
+  // ----------------------------------------------------------------
+  // MODAL: ADD / EDIT TEACHING
+  // ----------------------------------------------------------------
+  function buildTeachingFormHtml(teaching) {
+    const isEdit = !!teaching;
+    teaching = teaching || {};
+
+    const taOptions = allTA.map(function (t) {
+      const isActive = String(t.aktif).toUpperCase() === 'TRUE';
+      return '<option value="' + t.id_tahun_ajaran + '"' +
+        (t.id_tahun_ajaran === teaching.id_tahun_ajaran ? ' selected' : (!isEdit && isActive ? ' selected' : '')) +
+        '>' + t.tahun_ajaran + ' - ' + t.semester + (isActive ? ' (Aktif)' : '') + '</option>';
+    }).join('');
+
+    const guruOptions = allTeachers.map(function (g) {
+      const nama = [g.gelar_depan, g.nama, g.gelar_belakang].filter(Boolean).join(' ').trim();
+      return '<option value="' + g.id_guru + '"' +
+        (g.id_guru === teaching.id_guru ? ' selected' : '') +
+        '>' + App.escapeHtml(nama) + '</option>';
+    }).join('');
+
+    const mapelOptions = allSubjects.map(function (m) {
+      return '<option value="' + m.id_mapel + '"' +
+        (m.id_mapel === teaching.id_mapel ? ' selected' : '') +
+        '>' + App.escapeHtml(m.nama_mapel) + ' (' + App.escapeHtml(m.singkatan) + ')</option>';
+    }).join('');
+
+    const kelasOptions = allClasses.map(function (k) {
+      return '<option value="' + k.id_kelas + '"' +
+        (k.id_kelas === teaching.id_kelas ? ' selected' : '') +
+        '>' + App.escapeHtml(k.nama_kelas) + '</option>';
+    }).join('');
+
+    return '' +
+      '<div class="form-group">' +
+      '<label class="form-label">Tahun Ajaran <span class="required">*</span></label>' +
+      '<select id="m-ta" class="form-control">' + taOptions + '</select>' +
+      '</div>' +
+      '<div class="form-group">' +
+      '<label class="form-label">Guru <span class="required">*</span></label>' +
+      '<select id="m-guru" class="form-control">' +
+      '<option value="">- Pilih Guru -</option>' + guruOptions +
+      '</select>' +
+      '</div>' +
+      '<div class="form-group">' +
+      '<label class="form-label">Mata Pelajaran <span class="required">*</span></label>' +
+      '<select id="m-mapel" class="form-control">' +
+      '<option value="">- Pilih Mapel -</option>' + mapelOptions +
+      '</select>' +
+      '</div>' +
+      '<div class="form-group">' +
+      '<label class="form-label">Kelas <span class="required">*</span></label>' +
+      '<select id="m-kelas" class="form-control">' +
+      '<option value="">- Pilih Kelas -</option>' + kelasOptions +
+      '</select>' +
+      '</div>' +
+      (isEdit
+        ? '<div class="form-help mt-2" style="padding:8px; background:#fff3cd; border-radius:4px; color:#856404;">' +
+          '⚠️ Mengubah Mapel atau Kelas akan membatalkan mapping lama. Jika kombinasi (TA + Mapel + Kelas) baru sudah diisi guru lain, sistem akan menolaknya.' +
+          '</div>'
+        : '<div class="form-help mt-2" style="padding:8px; background:#e3f2fd; border-radius:4px;">' +
+          '💡 Satu kombinasi (TA + Mapel + Kelas) hanya boleh diisi oleh <b>satu guru aktif</b>.' +
+          '</div>');
+  }
+
+  function openCreateModal() {
+    const modal = App.showModal({
+      title: 'Tambah Mapping Pembelajaran',
+      size: 'md',
+      body: buildTeachingFormHtml(null),
+      footer:
+        '<button class="btn btn-ghost" data-action="cancel">Batal</button>' +
+        '<button class="btn btn-primary" data-action="save">Simpan</button>'
+    });
+    modal.getFooter().querySelector('[data-action="cancel"]').addEventListener('click', modal.close);
+    modal.getFooter().querySelector('[data-action="save"]').addEventListener('click', function () {
+      submitForm(modal, null);
+    });
+  }
+
+  function openEditModal(teaching) {
+    const modal = App.showModal({
+      title: 'Edit Mapping: ' + teaching.nama_guru + ' - ' + teaching.nama_mapel + ' (' + teaching.nama_kelas + ')',
+      size: 'md',
+      body: buildTeachingFormHtml(teaching),
+      footer:
+        '<button class="btn btn-ghost" data-action="cancel">Batal</button>' +
+        '<button class="btn btn-primary" data-action="save">Simpan Perubahan</button>'
+    });
+    modal.getFooter().querySelector('[data-action="cancel"]').addEventListener('click', modal.close);
+    modal.getFooter().querySelector('[data-action="save"]').addEventListener('click', function () {
+      submitForm(modal, teaching);
+    });
+  }
+
+  async function submitForm(modal, existingTeaching) {
+    const b = modal.getBody();
+    const idTA = b.querySelector('#m-ta').value;
+    const idGuru = b.querySelector('#m-guru').value;
+    const idMapel = b.querySelector('#m-mapel').value;
+    const idKelas = b.querySelector('#m-kelas').value;
+
+    if (!idTA || !idGuru || !idMapel || !idKelas) {
+      App.toast.error('Semua field wajib dipilih');
+      return;
+    }
+
+    const saveBtn = modal.getFooter().querySelector('[data-action="save"]');
+    const originalText = saveBtn.textContent;
+    saveBtn.disabled = true;
+    saveBtn.innerHTML = '<span class="loading"></span> Menyimpan...';
+
+    let res;
+    if (existingTeaching) {
+      res = await App.apiCall('updateTeaching', {
+        id_pembelajaran: existingTeaching.id_pembelajaran,
+        id_tahun_ajaran: idTA,
+        id_guru: idGuru,
+        id_mapel: idMapel,
+        id_kelas: idKelas
+      });
+    } else {
+      res = await App.apiCall('createTeaching', {
+        id_tahun_ajaran: idTA,
+        id_guru: idGuru,
+        id_mapel: idMapel,
+        id_kelas: idKelas
+      });
+    }
+
+    saveBtn.disabled = false;
+    saveBtn.textContent = originalText;
+
+    if (res.success) {
+      App.toast.success(existingTeaching ? 'Mapping berhasil diperbarui' : 'Mapping pembelajaran berhasil ditambahkan');
+      modal.close();
+      loadData();
+    } else {
+      App.toast.error(res.message);
+    }
+  }
+
+
+
+
+
+
+
+  // ----------------------------------------------------------------
+  // INIT
+  // ----------------------------------------------------------------
+  window.initMappingTeachingPage = async function () {
+    await loadReferences();
+
+    // Filter TA
+    document.getElementById('teaching-filter-ta').addEventListener('change', function (e) {
+      currentFilter.id_tahun_ajaran = e.target.value;
+      currentPage = 1;
+      applyFilters();
+    });
+
+    // Search
+    document.getElementById('teaching-search').addEventListener('input', App.debounce(function (e) {
+      currentFilter.search = e.target.value;
+      currentPage = 1;
+      applyFilters();
+    }, 250));
+
+    // Filter Guru
+    document.getElementById('teaching-filter-guru').addEventListener('change', function (e) {
+      currentFilter.id_guru = e.target.value;
+      currentPage = 1;
+      applyFilters();
+    });
+
+    // Filter Mapel
+    document.getElementById('teaching-filter-mapel').addEventListener('change', function (e) {
+      currentFilter.id_mapel = e.target.value;
+      currentPage = 1;
+      applyFilters();
+    });
+
+    // Filter Kelas
+    document.getElementById('teaching-filter-kelas').addEventListener('change', function (e) {
+      currentFilter.id_kelas = e.target.value;
+      currentPage = 1;
+      applyFilters();
+    });
+
+    // Show inactive
+    document.getElementById('teaching-show-inactive').addEventListener('change', function (e) {
+      currentFilter.includeInactive = e.target.checked;
+      loadData();
+    });
+
+    // Page size
+    document.getElementById('teaching-page-size').addEventListener('change', function (e) {
+      pageSize = Number(e.target.value) || 25;
+      currentPage = 1;
+      renderTable();
+    });
+
+    // Pagination buttons
+    document.getElementById('btn-first-page').addEventListener('click', function () { goToPage(1); });
+    document.getElementById('btn-prev-page').addEventListener('click', function () { goToPage(currentPage - 1); });
+    document.getElementById('btn-next-page').addEventListener('click', function () { goToPage(currentPage + 1); });
+    document.getElementById('btn-last-page').addEventListener('click', function () {
+      const totalPages = Math.max(1, Math.ceil(filteredData.length / pageSize));
+      goToPage(totalPages);
+    });
+
+    // Add button
+    document.getElementById('btn-add-teaching').addEventListener('click', openCreateModal);
+
+    await loadData();
+  };
+})();
+</script>

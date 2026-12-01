@@ -1,0 +1,323 @@
+<!-- ============================================================ -->
+<!-- pages/mapping-wali.html                                       -->
+<!-- ============================================================ -->
+<div data-init="initMappingWaliPage">
+  <div class="page-header">
+    <div>
+      <h2>Mapping Wali Kelas</h2>
+      <div class="subtitle">Tugaskan guru sebagai wali kelas untuk setiap kelas pada tahun ajaran tertentu</div>
+    </div>
+    <div class="header-actions">
+      <button class="btn btn-primary" id="btn-add-wali">+ Tambah / Ganti Wali</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-body">
+      <div class="d-flex gap-2 flex-wrap align-center mb-3">
+        <select id="wali-filter-ta" class="form-control" style="max-width:280px;">
+          <option value="">Memuat Tahun Ajaran...</option>
+        </select>
+        <label class="form-check" style="margin:0;">
+          <input type="checkbox" id="wali-show-history">
+          <span class="text-sm">Tampilkan riwayat (sudah selesai)</span>
+        </label>
+        <span class="text-sm text-muted flex-1" style="text-align:right;">
+          Total: <b id="wali-count">0</b>
+        </span>
+      </div>
+
+      <div id="wali-loading" class="text-center" style="padding:40px;">
+        <div class="loading loading-dark" style="width:24px;height:24px;border-width:2px;"></div>
+      </div>
+
+      <div id="wali-table-wrap" class="table-wrapper" style="display:none;">
+        <table class="table">
+          <thead>
+            <tr>
+              <th style="width:50px;">No</th>
+              <th>Kelas</th>
+              <th>Wali Kelas</th>
+              <th>Tanggal Mulai</th>
+              <th>Tanggal Selesai</th>
+              <th style="width:100px;">Status</th>
+              <th style="width:150px;" class="text-center">Aksi</th>
+            </tr>
+          </thead>
+          <tbody id="wali-tbody"></tbody>
+        </table>
+      </div>
+
+      <div id="wali-empty" style="display:none;" class="table-empty">
+        Belum ada data wali kelas.
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ==================================================================
+MAPPING WALI KELAS PAGE
+================================================================== */
+(function () {
+  'use strict';
+
+  let allWali = [];
+  let allTeachers = [];
+  let allClasses = [];
+  let allTA = [];
+  let currentFilter = { id_tahun_ajaran: '', showHistory: false };
+
+  // ----------------------------------------------------------------
+  // LOAD REFERENCES
+  // ----------------------------------------------------------------
+  async function loadReferences() {
+    const [resTA, resGuru, resKelas] = await Promise.all([
+      App.apiCall('getAcademicYears', {}),
+      App.apiCall('getTeachers', { includeInactive: false }),
+      App.apiCall('getClasses', { includeInactive: false })
+    ]);
+
+    if (resTA.success) allTA = resTA.data || [];
+    if (resGuru.success) allTeachers = resGuru.data || [];
+    if (resKelas.success) allClasses = resKelas.data || [];
+
+    populateTADropdown();
+  }
+
+  function populateTADropdown() {
+    const sel = document.getElementById('wali-filter-ta');
+    sel.innerHTML = '<option value="">Semua Tahun Ajaran</option>';
+    
+    let activeTA = allTA.find(function (t) { return String(t.aktif).toUpperCase() === 'TRUE'; });
+    
+    allTA.forEach(function (t) {
+      const opt = document.createElement('option');
+      opt.value = t.id_tahun_ajaran;
+      opt.textContent = t.tahun_ajaran + ' - ' + t.semester + (String(t.aktif).toUpperCase() === 'TRUE' ? ' (Aktif)' : '');
+      sel.appendChild(opt);
+    });
+
+    if (activeTA) {
+      sel.value = activeTA.id_tahun_ajaran;
+      currentFilter.id_tahun_ajaran = activeTA.id_tahun_ajaran;
+    }
+  }
+
+  // ----------------------------------------------------------------
+  // LOAD DATA
+  // ----------------------------------------------------------------
+  async function loadData() {
+    const elLoading = document.getElementById('wali-loading');
+    const elTable = document.getElementById('wali-table-wrap');
+    const elEmpty = document.getElementById('wali-empty');
+
+    elLoading.style.display = 'block';
+    elTable.style.display = 'none';
+    elEmpty.style.display = 'none';
+
+    const payload = {};
+    if (currentFilter.id_tahun_ajaran) {
+      payload.id_tahun_ajaran = currentFilter.id_tahun_ajaran;
+    }
+    if (currentFilter.showHistory) {
+      payload.onlyActive = false;
+    } else {
+      payload.onlyActive = true;
+    }
+
+    const action = currentFilter.showHistory ? 'getHomeroomHistory' : 'getHomeroomTeachers';
+    const res = await App.apiCall(action, payload);
+    elLoading.style.display = 'none';
+
+    if (!res.success) {
+      App.toast.error('Gagal memuat wali kelas: ' + res.message);
+      elEmpty.style.display = 'block';
+      return;
+    }
+
+    allWali = res.data || [];
+    renderTable();
+  }
+
+  function renderTable() {
+    const elTbody = document.getElementById('wali-tbody');
+    const elTable = document.getElementById('wali-table-wrap');
+    const elEmpty = document.getElementById('wali-empty');
+    const elCount = document.getElementById('wali-count');
+
+    // Sort: nama_kelas ASC
+    const sorted = allWali.slice().sort(function (a, b) {
+      return String(a.nama_kelas || '').localeCompare(String(b.nama_kelas || ''));
+    });
+
+    elCount.textContent = sorted.length;
+
+    if (sorted.length === 0) {
+      elTable.style.display = 'none';
+      elEmpty.style.display = 'block';
+      return;
+    }
+
+    let html = '';
+    sorted.forEach(function (w, idx) {
+      const isActive = w.aktif_sekarang !== false;
+      const statusBadge = isActive
+        ? '<span class="badge badge-success">Aktif</span>'
+        : '<span class="badge badge-secondary">Selesai</span>';
+
+      const tglMulai = App.formatDate(w.tanggal_mulai) || '-';
+      const tglSelesai = isActive ? '<span class="text-xs text-muted">-</span>' : (App.formatDate(w.tanggal_selesai) || '-');
+
+      html += '<tr>' +
+        '<td class="text-center">' + (idx + 1) + '</td>' +
+        '<td><b>' + App.escapeHtml(w.nama_kelas || '-') + '</b></td>' +
+        '<td>' + App.escapeHtml(w.nama_guru || '-') + '</td>' +
+        '<td>' + tglMulai + '</td>' +
+        '<td>' + tglSelesai + '</td>' +
+        '<td>' + statusBadge + '</td>' +
+        '<td class="text-center">' +
+        (isActive
+          ? '<button class="btn btn-outline btn-sm" data-action="change" data-id="' + w.id_wali + '">Ganti Wali</button>'
+          : '<span class="text-xs text-muted">-</span>') +
+        '</td>' +
+        '</tr>';
+    });
+
+    elTbody.innerHTML = html;
+    elTable.style.display = 'block';
+    elEmpty.style.display = 'none';
+
+    App.qsa('[data-action]', elTbody).forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        const action = btn.getAttribute('data-action');
+        if (action === 'change') openChangeModal();
+      });
+    });
+  }
+
+  // ----------------------------------------------------------------
+  // MODAL: TAMBAH / GANTI WALI
+  // ----------------------------------------------------------------
+  function openChangeModal(existingWali) {
+    const taOptions = allTA.map(function (t) {
+      const isActive = String(t.aktif).toUpperCase() === 'TRUE';
+      return '<option value="' + t.id_tahun_ajaran + '"' + (isActive ? ' selected' : '') + '>' + t.tahun_ajaran + ' - ' + t.semester + (isActive ? ' (Aktif)' : '') + '</option>';
+    }).join('');
+
+    const kelasOptions = allClasses.map(function (k) {
+      const isSelected = existingWali && existingWali.id_kelas === k.id_kelas;
+      return '<option value="' + k.id_kelas + '"' + (isSelected ? ' selected' : '') + '>' + App.escapeHtml(k.nama_kelas) + '</option>';
+    }).join('');
+
+    const guruOptions = allTeachers.map(function (g) {
+      const nama = [g.gelar_depan, g.nama, g.gelar_belakang].filter(Boolean).join(' ').trim();
+      const isSelected = existingWali && existingWali.id_guru === g.id_guru;
+      return '<option value="' + g.id_guru + '"' + (isSelected ? ' selected' : '') + '>' + App.escapeHtml(nama) + '</option>';
+    }).join('');
+
+    const isChange = !!existingWali;
+    const title = isChange ? 'Ganti Wali Kelas' : 'Tambah Wali Kelas Baru';
+
+    const bodyHtml = '' +
+      '<div class="form-group">' +
+        '<label class="form-label">Tahun Ajaran <span class="required">*</span></label>' +
+        '<select id="w-ta" class="form-control">' + taOptions + '</select>' +
+      '</div>' +
+      '<div class="form-group">' +
+        '<label class="form-label">Kelas <span class="required">*</span></label>' +
+        '<select id="w-kelas" class="form-control">' +
+          '<option value="">- Pilih Kelas -</option>' +
+          kelasOptions +
+        '</select>' +
+      '</div>' +
+      '<div class="form-group">' +
+        '<label class="form-label">Guru Wali <span class="required">*</span></label>' +
+        '<select id="w-guru" class="form-control">' +
+          '<option value="">- Pilih Guru -</option>' +
+          guruOptions +
+        '</select>' +
+      '</div>' +
+      '<div class="form-group">' +
+        '<label class="form-label">Tanggal Mulai</label>' +
+        '<input type="date" id="w-tanggal-mulai" class="form-control" value="' + new Date().toISOString().slice(0, 10) + '">' +
+      '</div>' +
+      '<div class="form-help mt-2" style="padding:8px; background:#fff3e0; border-radius:4px;">' +
+        '💡 Jika kelas sudah punya wali aktif, mapping lama akan <b>otomatis ditutup</b> (tanggal_selesai = hari ini).' +
+      '</div>';
+
+    const modal = App.showModal({
+      title: title,
+      size: 'md',
+      body: bodyHtml,
+      footer:
+        '<button class="btn btn-ghost" data-action="cancel">Batal</button>' +
+        '<button class="btn btn-primary" data-action="save">Simpan</button>'
+    });
+
+    modal.getFooter().querySelector('[data-action="cancel"]').addEventListener('click', modal.close);
+    modal.getFooter().querySelector('[data-action="save"]').addEventListener('click', function () {
+      submitForm(modal);
+    });
+  }
+
+  async function submitForm(modal) {
+    const b = modal.getBody();
+    const idTA = b.querySelector('#w-ta').value;
+    const idKelas = b.querySelector('#w-kelas').value;
+    const idGuru = b.querySelector('#w-guru').value;
+    const tglMulai = b.querySelector('#w-tanggal-mulai').value;
+
+    if (!idTA || !idKelas || !idGuru) {
+      App.toast.error('Tahun Ajaran, Kelas, dan Guru wajib dipilih');
+      return;
+    }
+
+    const saveBtn = modal.getFooter().querySelector('[data-action="save"]');
+    const originalText = saveBtn.textContent;
+    saveBtn.disabled = true;
+    saveBtn.innerHTML = '<span class="loading"></span> Menyimpan...';
+
+    const res = await App.apiCall('setHomeroomTeacher', {
+      id_tahun_ajaran: idTA,
+      id_kelas: idKelas,
+      id_guru: idGuru,
+      tanggal_mulai: tglMulai
+    });
+
+    saveBtn.disabled = false;
+    saveBtn.textContent = originalText;
+
+    if (res.success) {
+      App.toast.success('Wali kelas berhasil diset (mapping lama otomatis ditutup)');
+      modal.close();
+      loadData();
+    } else {
+      App.toast.error(res.message);
+    }
+  }
+
+  // ----------------------------------------------------------------
+  // INIT
+  // ----------------------------------------------------------------
+  window.initMappingWaliPage = async function () {
+    await loadReferences();
+    
+    document.getElementById('wali-filter-ta').addEventListener('change', function (e) {
+      currentFilter.id_tahun_ajaran = e.target.value;
+      loadData();
+    });
+
+    document.getElementById('wali-show-history').addEventListener('change', function (e) {
+      currentFilter.showHistory = e.target.checked;
+      loadData();
+    });
+
+    document.getElementById('btn-add-wali').addEventListener('click', function () {
+      openChangeModal(null);
+    });
+
+    await loadData();
+  };
+})();
+</script>

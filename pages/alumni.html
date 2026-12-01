@@ -1,0 +1,470 @@
+<!-- ============================================================ -->
+<!-- pages/alumni.html                                             -->
+<!-- ============================================================ -->
+<div data-init="initAlumniPage">
+  <div class="page-header">
+    <div>
+      <h2>Data Alumni</h2>
+      <div class="subtitle">Arsip siswa lulus, proses kelulusan massal, dan cetak transkrip alumni</div>
+    </div>
+    <div class="header-actions">
+      <button class="btn btn-primary" id="btn-graduate">
+        🎓 Proses Kelulusan Massal
+      </button>
+    </div>
+  </div>
+
+  <!-- STATISTIK TAHUN LULUS -->
+  <div class="card">
+    <div class="card-body">
+      <div class="d-flex gap-4 flex-wrap align-center">
+        <div class="text-sm text-muted">Total Alumni:</div>
+        <div class="text-lg text-bold" id="stat-total">0</div>
+        <div class="flex-1"></div>
+        <div id="stat-per-tahun" class="d-flex gap-2 flex-wrap">
+          <span class="text-muted text-sm">Memuat...</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- FILTER & TABEL -->
+  <div class="card">
+    <div class="card-body">
+      <div class="d-flex gap-2 flex-wrap align-center mb-3">
+        <select id="alumni-filter-tahun" class="form-control" style="max-width:200px;">
+          <option value="">Semua Tahun Lulus</option>
+        </select>
+        <input type="text" id="alumni-search" class="form-control"
+               placeholder="Cari nama, NIS, atau NISN..." style="max-width:280px;">
+        <span class="text-sm text-muted flex-1" style="text-align:right;">
+          Total: <b id="alumni-count">0</b>
+        </span>
+      </div>
+
+      <div id="alumni-loading" class="text-center" style="padding:40px;">
+        <div class="loading loading-dark" style="width:24px;height:24px;border-width:2px;"></div>
+      </div>
+
+      <div id="alumni-table-wrap" class="table-wrapper" style="display:none;">
+        <table class="table">
+          <thead>
+            <tr>
+              <th style="width:40px;">No</th>
+              <th>Nama Lengkap</th>
+              <th style="width:100px;">NIS</th>
+              <th style="width:110px;">NISN</th>
+              <th style="width:60px;" class="text-center">JK</th>
+              <th style="width:110px;">Tahun Lulus</th>
+              <th>Keterangan</th>
+              <th style="width:200px;" class="text-center">Aksi</th>
+            </tr>
+          </thead>
+          <tbody id="alumni-tbody"></tbody>
+        </table>
+      </div>
+
+      <div id="alumni-empty" style="display:none;" class="table-empty">
+        Belum ada data alumni.
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+/* ==================================================================
+ALUMNI PAGE
+- Admin only
+- Lihat daftar alumni (getAlumni)
+- Proses kelulusan massal 1 kelas (graduateStudents)
+- Detail alumni (getStudentDetail + riwayat nilai)
+- Cetak transkrip alumni (generateTranscriptPDF)
+================================================================== */
+(function () {
+  'use strict';
+
+  let allAlumni = [];
+  let allClasses = [];
+  let allTA = [];
+  let currentFilter = { tahun_lulus: '', search: '' };
+
+  // ----------------------------------------------------------------
+  // INIT
+  // ----------------------------------------------------------------
+  window.initAlumniPage = async function () {
+    bindEvents();
+    await loadReferences();
+    await loadAlumni();
+  };
+
+  function bindEvents() {
+    document.getElementById('alumni-filter-tahun').addEventListener('change', function (e) {
+      currentFilter.tahun_lulus = e.target.value;
+      renderTable();
+    });
+    document.getElementById('alumni-search').addEventListener('input', App.debounce(function (e) {
+      currentFilter.search = e.target.value;
+      renderTable();
+    }, 250));
+    document.getElementById('btn-graduate').addEventListener('click', openGraduateModal);
+  }
+
+  // ----------------------------------------------------------------
+  // LOAD REFERENCES
+  // ----------------------------------------------------------------
+  async function loadReferences() {
+    const [resKelas, resTA] = await Promise.all([
+      App.apiCall('getClasses', { includeInactive: false }),
+      App.apiCall('getAcademicYears', {})
+    ]);
+    if (resKelas.success) allClasses = resKelas.data || [];
+    if (resTA.success) allTA = resTA.data || [];
+  }
+
+  // ----------------------------------------------------------------
+  // LOAD ALUMNI
+  // ----------------------------------------------------------------
+  async function loadAlumni() {
+    const elLoading = document.getElementById('alumni-loading');
+    const elTable = document.getElementById('alumni-table-wrap');
+    const elEmpty = document.getElementById('alumni-empty');
+
+    elLoading.style.display = 'block';
+    elTable.style.display = 'none';
+    elEmpty.style.display = 'none';
+
+    const res = await App.apiCall('getAlumni', {});
+    elLoading.style.display = 'none';
+
+    if (!res.success) {
+      App.toast.error('Gagal memuat alumni: ' + res.message);
+      elEmpty.style.display = 'block';
+      return;
+    }
+
+    allAlumni = res.data || [];
+    populateTahunFilter();
+    renderStats();
+    renderTable();
+  }
+
+  function populateTahunFilter() {
+    const sel = document.getElementById('alumni-filter-tahun');
+    sel.innerHTML = '<option value="">Semua Tahun Lulus</option>';
+    const tahunSet = {};
+    allAlumni.forEach(function (a) {
+      const t = String(a.tahun_lulus || '').trim();
+      if (t) tahunSet[t] = true;
+    });
+    Object.keys(tahunSet).sort().reverse().forEach(function (t) {
+      const opt = document.createElement('option');
+      opt.value = t;
+      opt.textContent = t;
+      sel.appendChild(opt);
+    });
+  }
+
+  function renderStats() {
+    document.getElementById('stat-total').textContent = allAlumni.length;
+    const perTahun = {};
+    allAlumni.forEach(function (a) {
+      const t = String(a.tahun_lulus || 'Tanpa Tahun').trim() || 'Tanpa Tahun';
+      perTahun[t] = (perTahun[t] || 0) + 1;
+    });
+    const el = document.getElementById('stat-per-tahun');
+    const keys = Object.keys(perTahun).sort().reverse();
+    if (keys.length === 0) {
+      el.innerHTML = '<span class="text-muted text-sm">Belum ada data</span>';
+      return;
+    }
+    let html = '';
+    keys.forEach(function (t) {
+      html += '<span class="badge badge-info">' + App.escapeHtml(t) + ': <b>' + perTahun[t] + '</b></span>';
+    });
+    el.innerHTML = html;
+  }
+
+  function renderTable() {
+    const elTbody = document.getElementById('alumni-tbody');
+    const elTable = document.getElementById('alumni-table-wrap');
+    const elEmpty = document.getElementById('alumni-empty');
+    const elCount = document.getElementById('alumni-count');
+
+    let list = allAlumni;
+    if (currentFilter.tahun_lulus) {
+      list = list.filter(function (a) { return String(a.tahun_lulus) === currentFilter.tahun_lulus; });
+    }
+    if (currentFilter.search) {
+      const q = currentFilter.search.toLowerCase();
+      list = list.filter(function (a) {
+        return String(a.nama_lengkap || '').toLowerCase().indexOf(q) !== -1
+            || String(a.nis || '').indexOf(q) !== -1
+            || String(a.nisn || '').indexOf(q) !== -1;
+      });
+    }
+
+    // Sort: tahun_lulus DESC, lalu nama ASC
+    list = list.slice().sort(function (a, b) {
+      const ta = String(a.tahun_lulus || '');
+      const tb = String(b.tahun_lulus || '');
+      if (ta !== tb) return tb.localeCompare(ta);
+      return String(a.nama_lengkap || '').localeCompare(String(b.nama_lengkap || ''));
+    });
+
+    elCount.textContent = list.length;
+
+    if (list.length === 0) {
+      elTable.style.display = 'none';
+      elEmpty.style.display = 'block';
+      return;
+    }
+
+    let html = '';
+    list.forEach(function (a, idx) {
+      html += '<tr>' +
+        '<td class="text-center">' + (idx + 1) + '</td>' +
+        '<td><b>' + App.escapeHtml(a.nama_lengkap) + '</b></td>' +
+        '<td>' + App.escapeHtml(a.nis || '-') + '</td>' +
+        '<td>' + App.escapeHtml(a.nisn || '-') + '</td>' +
+        '<td class="text-center">' + App.escapeHtml(a.jenis_kelamin || '-') + '</td>' +
+        '<td>' + App.escapeHtml(a.tahun_lulus || '-') + '</td>' +
+        '<td class="text-xs text-muted">' + App.escapeHtml(a.keterangan || '-') + '</td>' +
+        '<td class="text-center">' +
+          '<button class="btn btn-outline btn-sm" data-action="detail" data-id="' + a.id_siswa + '">Detail</button> ' +
+          '<button class="btn btn-ghost btn-sm" data-action="transkrip" data-id="' + a.id_siswa + '" data-nama="' + App.escapeHtml(a.nama_lengkap) + '">📜 Transkrip</button>' +
+        '</td>' +
+        '</tr>';
+    });
+
+    elTbody.innerHTML = html;
+    elTable.style.display = 'block';
+    elEmpty.style.display = 'none';
+
+    App.qsa('[data-action]', elTbody).forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        const action = btn.getAttribute('data-action');
+        const id = btn.getAttribute('data-id');
+        if (action === 'detail') openDetailModal(id);
+        else if (action === 'transkrip') doDownloadTranskrip(id, btn.getAttribute('data-nama'));
+      });
+    });
+  }
+
+  // ----------------------------------------------------------------
+  // MODAL: PROSES KELULUSAN MASSAL
+  // ----------------------------------------------------------------
+  function openGraduateModal() {
+    const kelasOptions = allClasses.map(function (k) {
+      return '<option value="' + k.id_kelas + '">' + App.escapeHtml(k.nama_kelas) + '</option>';
+    }).join('');
+
+    const activeTa = allTA.find(function (t) { return String(t.aktif).toUpperCase() === 'TRUE'; });
+    const taLabel = activeTa
+      ? App.escapeHtml(activeTa.tahun_ajaran + ' ' + activeTa.semester)
+      : '<span class="text-danger">Belum ada TA aktif!</span>';
+
+    const bodyHtml = '' +
+      '<div class="form-help mb-3" style="padding:8px; background:#fff3e0; border-radius:4px;">' +
+        '⚠️ <b>Peringatan:</b> Proses ini akan mengubah status <b>SEMUA siswa aktif</b> di kelas terpilih menjadi <b>Lulus</b> dan menonaktifkan akun mereka. Data nilai & kehadiran tetap tersimpan sebagai arsip.' +
+      '</div>' +
+      '<div class="form-group">' +
+        '<label class="form-label">Tahun Ajaran Aktif</label>' +
+        '<div class="form-control" style="background:#f3f4f6;">' + taLabel + '</div>' +
+        '<div class="form-help">Tahun lulus akan diambil otomatis dari TA aktif.</div>' +
+      '</div>' +
+      '<div class="form-group">' +
+        '<label class="form-label">Pilih Kelas <span class="required">*</span></label>' +
+        '<select id="grad-kelas" class="form-control">' +
+          '<option value="">- Pilih Kelas -</option>' +
+          kelasOptions +
+        '</select>' +
+      '</div>' +
+      '<div class="form-group">' +
+        '<label class="form-label">Keterangan (opsional)</label>' +
+        '<input type="text" id="grad-ket" class="form-control" placeholder="Mis: Kelulusan angkatan 2027">' +
+      '</div>' +
+      '<div id="grad-info" class="text-sm text-muted mt-2" style="display:none;">' +
+        'Jumlah siswa aktif di kelas ini: <b id="grad-jml">0</b>' +
+      '</div>';
+
+    const modal = App.showModal({
+      title: 'Proses Kelulusan Massal',
+      size: 'md',
+      body: bodyHtml,
+      footer:
+        '<button class="btn btn-ghost" data-action="cancel">Batal</button>' +
+        '<button class="btn btn-danger" data-action="process" disabled>🎓 Proses Kelulusan</button>'
+    });
+
+    const kelasSel = modal.getBody().querySelector('#grad-kelas');
+    const infoEl = modal.getBody().querySelector('#grad-info');
+    const jmlEl = modal.getBody().querySelector('#grad-jml');
+    const processBtn = modal.getFooter().querySelector('[data-action="process"]');
+
+    kelasSel.addEventListener('change', async function () {
+      const idKelas = kelasSel.value;
+      if (!idKelas) {
+        infoEl.style.display = 'none';
+        processBtn.disabled = true;
+        return;
+      }
+      infoEl.style.display = 'block';
+      jmlEl.textContent = '...';
+      processBtn.disabled = true;
+      try {
+        const res = await App.apiCall('getStudents', {
+          id_kelas: idKelas,
+          includeInactive: false
+        });
+        const jml = res.success && res.data ? res.data.total : 0;
+        jmlEl.textContent = jml;
+        processBtn.disabled = jml === 0;
+        if (jml === 0) {
+          jmlEl.innerHTML += ' <span class="text-warning">(tidak ada siswa aktif)</span>';
+        }
+      } catch (e) {
+        jmlEl.textContent = 'Error: ' + e.message;
+      }
+    });
+
+    modal.getFooter().querySelector('[data-action="cancel"]').addEventListener('click', modal.close);
+    processBtn.addEventListener('click', function () {
+      submitGraduate(modal);
+    });
+  }
+
+  async function submitGraduate(modal) {
+    const idKelas = modal.getBody().querySelector('#grad-kelas').value;
+    const ket = modal.getBody().querySelector('#grad-ket').value.trim();
+    if (!idKelas) {
+      App.toast.error('Pilih kelas terlebih dahulu');
+      return;
+    }
+
+    const kelas = allClasses.find(function (k) { return k.id_kelas === idKelas; });
+    const jml = Number(modal.getBody().querySelector('#grad-jml').textContent) || 0;
+
+    const ok = await App.confirmDialog({
+      title: 'Konfirmasi Kelulusan',
+      message: 'Yakin memproses kelulusan untuk ' + jml + ' siswa di kelas ' + (kelas ? kelas.nama_kelas : '') + '?\n\nTindakan ini TIDAK BISA dibatalkan dari UI. Untuk mengembalikan status, harus edit manual di sheet.',
+      confirmText: 'Ya, Proses',
+      type: 'danger'
+    });
+    if (!ok) return;
+
+    const processBtn = modal.getFooter().querySelector('[data-action="process"]');
+    const origText = processBtn.textContent;
+    processBtn.disabled = true;
+    processBtn.innerHTML = '<span class="loading"></span> Memproses...';
+
+    const res = await App.apiCall('graduateStudents', {
+      id_kelas: idKelas,
+      keterangan: ket
+    });
+
+    processBtn.disabled = false;
+    processBtn.textContent = origText;
+
+    if (res.success) {
+      const d = res.data || {};
+      App.toast.success('Kelulusan diproses: ' + d.total_graduated + ' lulus' +
+        (d.total_skipped > 0 ? ', ' + d.total_skipped + ' dilewati (sudah alumni)' : ''));
+      modal.close();
+      await loadAlumni();
+    } else {
+      App.toast.error(res.message);
+    }
+  }
+
+  // ----------------------------------------------------------------
+  // MODAL: DETAIL ALUMNI
+  // ----------------------------------------------------------------
+  async function openDetailModal(idSiswa) {
+    App.showLoading();
+    const res = await App.apiCall('getStudentDetail', { id_siswa: idSiswa });
+    App.hideLoading();
+
+    if (!res.success) {
+      App.toast.error('Gagal memuat detail: ' + res.message);
+      return;
+    }
+
+    const s = res.data;
+    const riwayat = s.riwayat_kelas || [];
+
+    let riwayatHtml = '';
+    if (riwayat.length === 0) {
+      riwayatHtml = '<p class="text-muted text-sm">Belum ada riwayat kelas.</p>';
+    } else {
+      riwayatHtml = '<table class="table table-compact"><thead><tr>' +
+        '<th>Tahun Ajaran</th><th>Kelas</th><th>Status</th><th>Aktif</th>' +
+        '</tr></thead><tbody>';
+      riwayat.forEach(function (r) {
+        riwayatHtml += '<tr>' +
+          '<td>' + App.escapeHtml(r.tahun_ajaran || '-') + '</td>' +
+          '<td>' + App.escapeHtml(r.nama_kelas || '-') + '</td>' +
+          '<td>' + App.escapeHtml(r.status || '-') + '</td>' +
+          '<td>' + (r.aktif ? '<span class="badge badge-success">Ya</span>' : '<span class="badge badge-secondary">Tidak</span>') + '</td>' +
+          '</tr>';
+      });
+      riwayatHtml += '</tbody></table>';
+    }
+
+    const html = '' +
+      '<div class="mb-3" style="padding:12px; background:#f3f6f9; border-radius:6px;">' +
+        '<div class="text-bold" style="font-size:1.1rem;">' + App.escapeHtml(s.nama_lengkap) + '</div>' +
+        '<div class="text-sm text-muted mt-1">NIS: ' + App.escapeHtml(s.nis || '-') +
+          ' · NISN: ' + App.escapeHtml(s.nisn || '-') + '</div>' +
+      '</div>' +
+      '<h4 class="mb-2">Informasi Umum</h4>' +
+      '<table style="width:100%; margin-bottom:16px; font-size:0.85rem;">' +
+        '<tr><td style="width:140px; color:var(--color-text-muted);">Tempat, Tgl Lahir</td><td>: ' + App.escapeHtml(s.tempat_lahir || '-') + ', ' + App.escapeHtml(s.tanggal_lahir || '-') + '</td></tr>' +
+        '<tr><td style="color:var(--color-text-muted);">Jenis Kelamin</td><td>: ' + App.escapeHtml(s.jenis_kelamin || '-') + '</td></tr>' +
+        '<tr><td style="color:var(--color-text-muted);">Agama</td><td>: ' + App.escapeHtml(s.agama || '-') + '</td></tr>' +
+        '<tr><td style="color:var(--color-text-muted);">Alamat</td><td>: ' + App.escapeHtml(s.alamat || '-') + '</td></tr>' +
+        '<tr><td style="color:var(--color-text-muted);">Nama Ayah / Ibu</td><td>: ' + App.escapeHtml(s.nama_ayah || '-') + ' / ' + App.escapeHtml(s.nama_ibu || '-') + '</td></tr>' +
+        '<tr><td style="color:var(--color-text-muted);">Sekolah Asal</td><td>: ' + App.escapeHtml(s.sekolah_asal || '-') + '</td></tr>' +
+        '<tr><td style="color:var(--color-text-muted);">Status</td><td>: <b>' + App.escapeHtml(s.status_siswa || '-') + '</b></td></tr>' +
+      '</table>' +
+      '<h4 class="mb-2">Riwayat Kelas</h4>' +
+      riwayatHtml;
+
+    const modal = App.showModal({
+      title: 'Detail Alumni — ' + s.nama_lengkap,
+      size: 'lg',
+      body: html,
+      footer:
+        '<button class="btn btn-ghost" data-action="close">Tutup</button>' +
+        '<button class="btn btn-primary" data-action="transkrip">📜 Cetak Transkrip</button>'
+    });
+
+    // Bind tombol Tutup
+    modal.getFooter().querySelector('[data-action="close"]').addEventListener('click', modal.close);
+
+    // Bind tombol Cetak Transkrip
+    modal.getFooter().querySelector('[data-action="transkrip"]').addEventListener('click', function () {
+      doDownloadTranskrip(idSiswa, s.nama_lengkap);
+    });
+  }
+
+  // ----------------------------------------------------------------
+  // DOWNLOAD TRANSKRIP ALUMNI
+  // ----------------------------------------------------------------
+  async function doDownloadTranskrip(idSiswa, nama) {
+    const btn = document.querySelector('[data-action="transkrip"][data-id="' + idSiswa + '"]');
+    if (btn) btn.disabled = true;
+
+    const res = await App.apiCall('generateTranscriptPDF', { id_siswa: idSiswa });
+
+    if (btn) btn.disabled = false;
+
+    if (res.success && res.data) {
+      App.downloadBase64(res.data.base64, res.data.filename, res.data.mimeType);
+      App.toast.success('Transkrip ' + nama + ' berhasil diunduh');
+    } else {
+      App.toast.error(res.message || 'Gagal generate transkrip');
+    }
+  }
+
+})();
+</script>

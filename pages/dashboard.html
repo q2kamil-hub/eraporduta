@@ -1,0 +1,508 @@
+<!-- ============================================================ -->
+<!-- pages/dashboard.html                                          -->
+<!-- ============================================================ -->
+
+<div data-init="initDashboardPage">
+
+  <!-- LOADING -->
+  <div id="dash-loading" class="text-center" style="padding:60px;">
+    <div class="loading loading-dark" style="width:32px;height:32px;border-width:3px;"></div>
+    <p class="text-muted text-sm mt-2">Memuat dashboard...</p>
+  </div>
+
+  <!-- ERROR -->
+  <div id="dash-error" class="card" style="display:none;">
+    <div class="card-body">
+      <p class="text-danger text-bold mb-1">Gagal memuat dashboard</p>
+      <p id="dash-error-msg" class="text-sm text-muted"></p>
+      <button class="btn btn-outline btn-sm mt-2" onclick="initDashboardPage()">Coba Lagi</button>
+    </div>
+  </div>
+
+  <!-- CONTENT -->
+  <div id="dash-content" style="display:none;">
+
+    <!-- ============ ADMIN SECTION ============ -->
+    <div id="sec-admin" style="display:none;">
+      <div class="page-header">
+        <div>
+          <h2>Dashboard Administrator</h2>
+          <div class="subtitle" id="admin-subtitle">-</div>
+        </div>
+      </div>
+
+      <!-- Stat cards -->
+      <div class="stat-grid">
+        <div class="stat-card">
+          <div class="stat-card-icon">👨‍🎓</div>
+          <div class="stat-card-body">
+            <div class="stat-card-value" id="admin-jml-siswa">-</div>
+            <div class="stat-card-label">Siswa Aktif</div>
+          </div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-card-icon green">👨‍🏫</div>
+          <div class="stat-card-body">
+            <div class="stat-card-value" id="admin-jml-guru">-</div>
+            <div class="stat-card-label">Guru</div>
+          </div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-card-icon orange">🏛</div>
+          <div class="stat-card-body">
+            <div class="stat-card-value" id="admin-jml-kelas">-</div>
+            <div class="stat-card-label">Kelas</div>
+          </div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-card-icon">📚</div>
+          <div class="stat-card-body">
+            <div class="stat-card-value" id="admin-jml-mapel">-</div>
+            <div class="stat-card-label">Mata Pelajaran</div>
+          </div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-card-icon green">⚽</div>
+          <div class="stat-card-body">
+            <div class="stat-card-value" id="admin-jml-ekskul">-</div>
+            <div class="stat-card-label">Ekstrakurikuler</div>
+          </div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-card-icon orange">🎨</div>
+          <div class="stat-card-body">
+            <div class="stat-card-value" id="admin-jml-kok">-</div>
+            <div class="stat-card-label">Kokurikuler</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="form-row">
+        <!-- Progress Nilai -->
+        <div class="card">
+          <div class="card-header"><h3>Progress Penilaian</h3></div>
+          <div class="card-body">
+            <div class="progress-label">
+              <span>Draft</span><span id="admin-persen-draft">0%</span>
+            </div>
+            <div class="progress mb-3">
+              <div class="progress-bar warning" id="admin-bar-draft" style="width:0%;"></div>
+            </div>
+            <div class="progress-label">
+              <span>Final</span><span id="admin-persen-final">0%</span>
+            </div>
+            <div class="progress mb-3">
+              <div class="progress-bar" id="admin-bar-final" style="width:0%;"></div>
+            </div>
+            <div class="text-sm text-muted mt-2">
+              Total entri nilai: <b id="admin-total-nilai">0</b>
+              &middot; Final: <b id="admin-total-final">0</b>
+              &middot; Draft: <b id="admin-total-draft">0</b>
+            </div>
+          </div>
+        </div>
+
+        <!-- Siswa per Kelas -->
+        <div class="card">
+          <div class="card-header"><h3>Siswa per Kelas</h3></div>
+          <div class="card-body" id="admin-siswa-per-kelas">
+            <p class="text-muted text-sm">Memuat...</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header"><h3>Arsip</h3></div>
+        <div class="card-body">
+          <div class="d-flex gap-4 flex-wrap">
+            <div>
+              <div class="text-muted text-sm">Alumni</div>
+              <div class="text-lg text-bold" id="admin-jml-alumni">-</div>
+            </div>
+            <div>
+              <div class="text-muted text-sm">Mutasi</div>
+              <div class="text-lg text-bold" id="admin-jml-mutasi">-</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ============ GURU SECTION ============ -->
+    <div id="sec-guru" style="display:none;">
+      <div class="page-header">
+        <div>
+          <h2>Dashboard Guru</h2>
+          <div class="subtitle" id="guru-subtitle">-</div>
+        </div>
+      </div>
+
+      <div class="stat-grid">
+        <div class="stat-card">
+          <div class="stat-card-icon">🏛</div>
+          <div class="stat-card-body">
+            <div class="stat-card-value" id="guru-jml-kelas">-</div>
+            <div class="stat-card-label">Kelas Diampu</div>
+          </div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-card-icon green">👨‍🎓</div>
+          <div class="stat-card-body">
+            <div class="stat-card-value" id="guru-jml-siswa">-</div>
+            <div class="stat-card-label">Siswa Dinilai</div>
+          </div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-card-icon orange">📝</div>
+          <div class="stat-card-body">
+            <div class="stat-card-value" id="guru-jml-final">-</div>
+            <div class="stat-card-label">Nilai Final</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header"><h3>Kelas yang Diampu</h3></div>
+        <div class="card-body" id="guru-kelas-list">
+          <p class="text-muted text-sm">Memuat...</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- ============ WALI KELAS SECTION ============ -->
+    <div id="sec-wali" style="display:none;">
+      <div class="page-header">
+        <div>
+          <h2>Dashboard Wali Kelas</h2>
+          <div class="subtitle" id="wali-subtitle">-</div>
+        </div>
+      </div>
+
+      <div class="stat-grid">
+        <div class="stat-card">
+          <div class="stat-card-icon">🏛</div>
+          <div class="stat-card-body">
+            <div class="stat-card-value" id="wali-jml-kelas">-</div>
+            <div class="stat-card-label">Kelas Diampu</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header"><h3>Progress Penilaian per Mapel</h3></div>
+        <div class="card-body" id="wali-kelas-list">
+          <p class="text-muted text-sm">Memuat...</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- ============ KEPSEK SECTION ============ -->
+    <div id="sec-kepsek" style="display:none;">
+      <div class="page-header">
+        <div>
+          <h2>Dashboard Kepala Sekolah</h2>
+          <div class="subtitle" id="kepsek-subtitle">-</div>
+        </div>
+      </div>
+
+      <div class="stat-grid">
+        <div class="stat-card">
+          <div class="stat-card-icon">👨‍🎓</div>
+          <div class="stat-card-body">
+            <div class="stat-card-value" id="kepsek-jml-siswa">-</div>
+            <div class="stat-card-label">Siswa Aktif</div>
+          </div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-card-icon green">✓</div>
+          <div class="stat-card-body">
+            <div class="stat-card-value" id="kepsek-total-final">-</div>
+            <div class="stat-card-label">Nilai Final</div>
+          </div>
+        </div>
+        <div class="stat-card">
+          <div class="stat-card-icon orange">📊</div>
+          <div class="stat-card-body">
+            <div class="stat-card-value" id="kepsek-persen">-</div>
+            <div class="stat-card-label">Persen Selesai</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-header"><h3>Progress Penilaian per Mapel</h3></div>
+        <div class="card-body" id="kepsek-mapel-list">
+          <p class="text-muted text-sm">Memuat...</p>
+        </div>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<script>
+/* ==================================================================
+   DASHBOARD PAGE
+   ================================================================== */
+async function initDashboardPage() {
+  const elLoading = document.getElementById('dash-loading');
+  const elError = document.getElementById('dash-error');
+  const elErrorMsg = document.getElementById('dash-error-msg');
+  const elContent = document.getElementById('dash-content');
+
+  elLoading.style.display = 'block';
+  elError.style.display = 'none';
+  elContent.style.display = 'none';
+
+  const roles = App.session.getRoles();
+  let anyLoaded = false;
+
+  try {
+    // ============ ADMIN ============
+    if (roles.indexOf('admin') !== -1) {
+      const res = await App.apiCall('getDashboardAdmin', {});
+      if (res.success) {
+        renderAdmin(res.data);
+        document.getElementById('sec-admin').style.display = 'block';
+        anyLoaded = true;
+      } else {
+        console.error('getDashboardAdmin error:', res.message);
+      }
+    }
+
+    // ============ GURU MAPEL ============
+    if (roles.indexOf('guru_mapel') !== -1) {
+      const res = await App.apiCall('getDashboardGuru', {});
+      if (res.success) {
+        renderGuru(res.data);
+        document.getElementById('sec-guru').style.display = 'block';
+        anyLoaded = true;
+      } else {
+        console.error('getDashboardGuru error:', res.message);
+      }
+    }
+
+    // ============ WALI KELAS ============
+    if (roles.indexOf('wali_kelas') !== -1) {
+      const res = await App.apiCall('getDashboardWaliKelas', {});
+      if (res.success) {
+        renderWali(res.data);
+        document.getElementById('sec-wali').style.display = 'block';
+        anyLoaded = true;
+      } else {
+        console.error('getDashboardWaliKelas error:', res.message);
+      }
+    }
+
+    // ============ KEPSEK ============
+    if (roles.indexOf('kepala_sekolah') !== -1) {
+      const res = await App.apiCall('getDashboardKepsek', {});
+      if (res.success) {
+        renderKepsek(res.data);
+        document.getElementById('sec-kepsek').style.display = 'block';
+        anyLoaded = true;
+      } else {
+        console.error('getDashboardKepsek error:', res.message);
+      }
+    }
+
+    // Kalau tidak ada role yang match
+    if (!anyLoaded) {
+      elErrorMsg.textContent = 'Akun Anda tidak memiliki role dashboard yang dikenali. Roles: ' + roles.join(', ');
+      elError.style.display = 'block';
+      elLoading.style.display = 'none';
+      return;
+    }
+
+    elContent.style.display = 'block';
+    elLoading.style.display = 'none';
+
+  } catch (e) {
+    console.error(e);
+    elErrorMsg.textContent = e.message || String(e);
+    elError.style.display = 'block';
+    elLoading.style.display = 'none';
+  }
+}
+
+// ----------------------------------------------------------------
+// RENDER: ADMIN
+// ----------------------------------------------------------------
+function renderAdmin(data) {
+  const sem = data.semester_aktif || {};
+  document.getElementById('admin-subtitle').textContent =
+    (sem.tahun_ajaran || '-') + ' — Semester ' + (sem.semester || '-');
+
+  document.getElementById('admin-jml-siswa').textContent = App.formatNumber(data.jumlah_siswa);
+  document.getElementById('admin-jml-guru').textContent = App.formatNumber(data.jumlah_guru);
+  document.getElementById('admin-jml-kelas').textContent = App.formatNumber(data.jumlah_kelas);
+  document.getElementById('admin-jml-mapel').textContent = App.formatNumber(data.jumlah_mapel);
+  document.getElementById('admin-jml-ekskul').textContent = App.formatNumber(data.jumlah_ekskul);
+  document.getElementById('admin-jml-kok').textContent = App.formatNumber(data.jumlah_kokurikuler);
+  document.getElementById('admin-jml-alumni').textContent = App.formatNumber(data.jumlah_alumni);
+  document.getElementById('admin-jml-mutasi').textContent = App.formatNumber(data.jumlah_mutasi);
+
+  const prog = data.progress || {};
+  document.getElementById('admin-persen-draft').textContent = (prog.persen_draft || 0) + '%';
+  document.getElementById('admin-persen-final').textContent = (prog.persen_final || 0) + '%';
+  document.getElementById('admin-bar-draft').style.width = (prog.persen_draft || 0) + '%';
+  document.getElementById('admin-bar-final').style.width = (prog.persen_final || 0) + '%';
+  document.getElementById('admin-total-nilai').textContent = prog.total_nilai || 0;
+  document.getElementById('admin-total-final').textContent = prog.total_final || 0;
+  document.getElementById('admin-total-draft').textContent = prog.total_draft || 0;
+
+  // Siswa per kelas
+  const spk = data.siswa_per_kelas || {};
+  const keys = Object.keys(spk);
+  const el = document.getElementById('admin-siswa-per-kelas');
+  if (keys.length === 0) {
+    el.innerHTML = '<p class="text-muted text-sm">Belum ada kelas aktif.</p>';
+  } else {
+    let html = '<table class="table table-compact"><thead><tr><th>Kelas</th><th class="text-right">Jumlah Siswa</th></tr></thead><tbody>';
+    keys.forEach(function (k) {
+      html += '<tr><td>' + App.escapeHtml(k) + '</td><td class="text-right"><b>' + spk[k] + '</b></td></tr>';
+    });
+    html += '</tbody></table>';
+    el.innerHTML = html;
+  }
+}
+
+// ----------------------------------------------------------------
+// RENDER: GURU
+// ----------------------------------------------------------------
+function renderGuru(data) {
+  const sem = data.semester_aktif || {};
+  document.getElementById('guru-subtitle').textContent =
+    (sem.tahun_ajaran || '-') + ' — Semester ' + (sem.semester || '-');
+
+  document.getElementById('guru-jml-kelas').textContent = App.formatNumber(data.jumlah_kelas_diampu);
+  document.getElementById('guru-jml-siswa').textContent = App.formatNumber(data.total_siswa_dinilai);
+  document.getElementById('guru-jml-final').textContent = App.formatNumber(data.total_siswa_final);
+
+  const items = data.items || [];
+  const el = document.getElementById('guru-kelas-list');
+  if (items.length === 0) {
+    el.innerHTML = '<p class="text-muted text-sm">Anda belum mengampu kelas di semester ini.</p>';
+    return;
+  }
+
+  let html = '<div class="table-wrapper"><table class="table"><thead><tr>' +
+    '<th>Kelas</th><th>Mata Pelajaran</th><th>Progress</th><th class="text-right">Aksi</th>' +
+    '</tr></thead><tbody>';
+
+  items.forEach(function (it) {
+    const p = it.progress || {};
+    const persen = p.persen_final || 0;
+    const barClass = persen === 100 ? '' : (persen >= 50 ? 'warning' : 'danger');
+    html += '<tr>' +
+      '<td><b>' + App.escapeHtml(it.nama_kelas) + '</b></td>' +
+      '<td>' + App.escapeHtml(it.nama_mapel) + '</td>' +
+      '<td style="min-width:180px;">' +
+        '<div class="progress-label"><span>' + (p.jumlah_sudah_dinilai || 0) + '/' + (p.total_siswa || 0) + ' dinilai</span><span>' + persen + '%</span></div>' +
+        '<div class="progress"><div class="progress-bar ' + barClass + '" style="width:' + persen + '%;"></div></div>' +
+      '</td>' +
+      '<td class="text-right">' +
+        '<a class="btn btn-primary btn-sm" href="#/nilai">Input Nilai</a>' +
+      '</td>' +
+    '</tr>';
+  });
+  html += '</tbody></table></div>';
+  el.innerHTML = html;
+}
+
+// ----------------------------------------------------------------
+// RENDER: WALI KELAS
+// ----------------------------------------------------------------
+function renderWali(data) {
+  const sem = data.semester_aktif || {};
+  document.getElementById('wali-subtitle').textContent =
+    (sem.tahun_ajaran || '-') + ' — Semester ' + (sem.semester || '-');
+  document.getElementById('wali-jml-kelas').textContent = App.formatNumber(data.jumlah_kelas_diampu);
+
+  const items = data.items || [];
+  const el = document.getElementById('wali-kelas-list');
+  if (items.length === 0) {
+    el.innerHTML = '<p class="text-muted text-sm">Anda belum ditugaskan sebagai wali kelas di semester ini.</p>';
+    return;
+  }
+
+  let html = '';
+  items.forEach(function (kelas) {
+    html += '<div class="mb-4">' +
+      '<h4 class="mb-2">' + App.escapeHtml(kelas.nama_kelas) +
+      ' <span class="text-sm text-muted">(' + (kelas.jumlah_mapel_final || 0) + '/' + (kelas.jumlah_mapel || 0) + ' mapel final)</span></h4>';
+
+    const mapelArr = kelas.mapel_progress || [];
+    if (mapelArr.length === 0) {
+      html += '<p class="text-muted text-sm">Belum ada mapel yang diampu.</p>';
+    } else {
+      html += '<div class="table-wrapper"><table class="table table-compact"><thead><tr>' +
+        '<th>Mata Pelajaran</th><th>Progress</th><th class="text-right">Final</th>' +
+        '</tr></thead><tbody>';
+      mapelArr.forEach(function (mp) {
+        const p = mp.progress || {};
+        const persen = p.persen_final || 0;
+        const barClass = persen === 100 ? '' : (persen >= 50 ? 'warning' : 'danger');
+        html += '<tr>' +
+          '<td>' + App.escapeHtml(mp.nama_mapel) + '</td>' +
+          '<td style="min-width:180px;">' +
+            '<div class="progress-label"><span>' + (p.jumlah_sudah_dinilai || 0) + '/' + (p.total_siswa || 0) + '</span><span>' + persen + '%</span></div>' +
+            '<div class="progress"><div class="progress-bar ' + barClass + '" style="width:' + persen + '%;"></div></div>' +
+          '</td>' +
+          '<td class="text-right">' + (p.jumlah_final || 0) + '</td>' +
+        '</tr>';
+      });
+      html += '</tbody></table></div>';
+    }
+    html += '</div>';
+  });
+  el.innerHTML = html;
+}
+
+// ----------------------------------------------------------------
+// RENDER: KEPSEK
+// ----------------------------------------------------------------
+function renderKepsek(data) {
+  const sem = data.semester_aktif || {};
+  document.getElementById('kepsek-subtitle').textContent =
+    (sem.tahun_ajaran || '-') + ' — Semester ' + (sem.semester || '-');
+
+  document.getElementById('kepsek-jml-siswa').textContent = App.formatNumber(data.total_siswa_aktif);
+  document.getElementById('kepsek-total-final').textContent = App.formatNumber(data.total_nilai_final);
+  document.getElementById('kepsek-persen').textContent = (data.persen_selesai || 0) + '%';
+
+  const mapelArr = data.mapel || [];
+  const el = document.getElementById('kepsek-mapel-list');
+  if (mapelArr.length === 0) {
+    el.innerHTML = '<p class="text-muted text-sm">Belum ada data mapel.</p>';
+    return;
+  }
+
+  let html = '<div class="table-wrapper"><table class="table"><thead><tr>' +
+    '<th>Mata Pelajaran</th><th>Kelas</th><th>Progress Dinilai</th><th>Progress Final</th>' +
+    '</tr></thead><tbody>';
+
+  mapelArr.forEach(function (m) {
+    const pctDinilai = m.persen_dinilai || 0;
+    const pctFinal = m.persen_final || 0;
+    const barClass = pctFinal === 100 ? '' : (pctFinal >= 50 ? 'warning' : 'danger');
+    html += '<tr>' +
+      '<td><b>' + App.escapeHtml(m.nama_mapel) + '</b></td>' +
+      '<td class="text-center">' + (m.jumlah_kelas || 0) + '</td>' +
+      '<td style="min-width:150px;">' +
+        '<div class="progress-label"><span>' + (m.total_dinilai || 0) + '/' + (m.total_siswa || 0) + '</span><span>' + pctDinilai + '%</span></div>' +
+        '<div class="progress"><div class="progress-bar warning" style="width:' + pctDinilai + '%;"></div></div>' +
+      '</td>' +
+      '<td style="min-width:150px;">' +
+        '<div class="progress-label"><span>' + (m.total_final || 0) + '/' + (m.total_siswa || 0) + '</span><span>' + pctFinal + '%</span></div>' +
+        '<div class="progress"><div class="progress-bar ' + barClass + '" style="width:' + pctFinal + '%;"></div></div>' +
+      '</td>' +
+    '</tr>';
+  });
+  html += '</tbody></table></div>';
+  el.innerHTML = html;
+}
+
+// Expose ke window agar bisa dipanggil dari app.js
+window.initDashboardPage = initDashboardPage;
+</script>
