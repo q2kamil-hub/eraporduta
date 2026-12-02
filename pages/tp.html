@@ -16,7 +16,7 @@
     <div class="card-body">
       <div class="d-flex gap-2 flex-wrap align-center mb-3">
         <select id="tp-filter-mapel" class="form-control" style="max-width:240px;">
-          <option value="">Semua Mata Pelajaran</option>
+          <option value="">Memuat...</option>
         </select>
         <select id="tp-filter-tingkat" class="form-control" style="max-width:140px;">
           <option value="">Semua Tingkat</option>
@@ -69,6 +69,7 @@ TUJUAN PEMBELAJARAN (TP) PAGE
 
   let allTPs = [];
   let allSubjects = [];
+  let isAdminUser = false;
   let currentFilter = { id_mapel: '', tingkat: '', includeInactive: false };
   
   // State untuk debounce modal peringatan (10 detik = 10000 ms)
@@ -130,16 +131,24 @@ TUJUAN PEMBELAJARAN (TP) PAGE
   // ----------------------------------------------------------------
   async function loadSubjects() {
     const roles = App.session.getRoles();
-    const isAdmin = roles.indexOf('admin') !== -1;
+    isAdminUser = roles.indexOf('admin') !== -1;
     const sel = document.getElementById('tp-filter-mapel');
     sel.innerHTML = '<option value="">Memuat...</option>';
 
-    if (isAdmin) {
+    if (isAdminUser) {
       const res = await App.apiCall('getSubjects', { includeInactive: false });
-      if (res.success) allSubjects = res.data || [];
+      if (!res.success) {
+        App.toast.error('Gagal memuat mata pelajaran: ' + res.message);
+        allSubjects = [];
+      } else {
+        allSubjects = res.data || [];
+      }
     } else {
       const res = await App.apiCall('getMyTeachings', {});
-      if (res.success) {
+      if (!res.success) {
+        App.toast.error('Gagal memuat pembelajaran: ' + res.message);
+        allSubjects = [];
+      } else {
         const teachings = res.data || [];
         const mapelMap = {};
         teachings.forEach(function (t) {
@@ -155,25 +164,37 @@ TUJUAN PEMBELAJARAN (TP) PAGE
       }
     }
 
-    sel.innerHTML = '<option value="">Semua Mata Pelajaran</option>';
+    allSubjects.sort(function (a, b) {
+      return String(a.nama_mapel || '').localeCompare(String(b.nama_mapel || ''));
+    });
+
+    sel.innerHTML = isAdminUser ? '<option value="">Semua Mata Pelajaran</option>' : '';
+    sel.disabled = allSubjects.length === 0;
+    if (allSubjects.length === 0) {
+      sel.innerHTML = '<option value="">Tidak ada mata pelajaran</option>';
+      currentFilter.id_mapel = '';
+      document.getElementById('tp-empty').textContent = 'Tidak ada mata pelajaran yang dapat dikelola.';
+      const addBtn = document.getElementById('btn-add-tp');
+      if (addBtn) addBtn.style.display = 'none';
+      return;
+    }
+
+    document.getElementById('tp-empty').textContent = 'Tidak ada data Tujuan Pembelajaran.';
     allSubjects.forEach(function (m) {
       const opt = document.createElement('option');
       opt.value = m.id_mapel;
       opt.textContent = m.nama_mapel + ' (' + m.singkatan + ')';
       sel.appendChild(opt);
     });
-
-    if (!isAdmin && allSubjects.length === 1) {
+    if (isAdminUser) {
+      sel.value = '';
+      currentFilter.id_mapel = '';
+    } else {
       sel.value = allSubjects[0].id_mapel;
       currentFilter.id_mapel = allSubjects[0].id_mapel;
     }
-
-    if (!isAdmin && allSubjects.length === 0) {
-      sel.innerHTML = '<option value="">(Anda belum ditugaskan mengajar)</option>';
-      sel.disabled = true;
-      const addBtn = document.getElementById('btn-add-tp');
-      if (addBtn) addBtn.style.display = 'none';
-    }
+    const addBtn = document.getElementById('btn-add-tp');
+    if (addBtn) addBtn.style.display = '';
   }
 
   async function getAvailableTingkat(idMapel) {
@@ -225,6 +246,12 @@ TUJUAN PEMBELAJARAN (TP) PAGE
     elLoading.style.display = 'block';
     elTable.style.display = 'none';
     elEmpty.style.display = 'none';
+
+    if (allSubjects.length === 0 || (!currentFilter.id_mapel && !isAdminUser)) {
+      elLoading.style.display = 'none';
+      elEmpty.style.display = 'block';
+      return;
+    }
 
     const payload = { includeInactive: currentFilter.includeInactive };
     if (currentFilter.id_mapel) payload.id_mapel = currentFilter.id_mapel;
