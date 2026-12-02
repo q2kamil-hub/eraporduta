@@ -3905,26 +3905,42 @@ function handleFinalizeGrade(token, payload) {
   const errors = [];
   const toFinalize = [];
 
-  siswaList.forEach(function (s) {
+  siswaList.forEach(function (s, index) {
     const n = nilaiMap[s.id_siswa];
     if (!n) {
-      errors.push({ id_siswa: s.id_siswa, nama: s.nama_lengkap, reason: 'belum ada baris nilai' });
+      errors.push({
+        nomor: index + 1,
+        id_siswa: s.id_siswa,
+        nama: s.nama_lengkap,
+        reason: 'belum ada baris nilai'
+      });
       return;
     }
     if (String(n.nilai).trim() === '') {
-      errors.push({ id_siswa: s.id_siswa, nama: s.nama_lengkap, reason: 'nilai kosong' });
+      errors.push({
+        nomor: index + 1,
+        id_siswa: s.id_siswa,
+        nama: s.nama_lengkap,
+        reason: 'nilai kosong'
+      });
       return;
     }
     if (!capaianCount[n.id_nilai] || capaianCount[n.id_nilai] === 0) {
-      errors.push({ id_siswa: s.id_siswa, nama: s.nama_lengkap, reason: 'belum ada capaian TP' });
+      errors.push({
+        nomor: index + 1,
+        id_siswa: s.id_siswa,
+        nama: s.nama_lengkap,
+        reason: 'belum ada capaian TP'
+      });
       return;
     }
     toFinalize.push(n);
   });
 
   if (errors.length > 0) {
-    return fail('Finalisasi gagal. ' + errors.length + ' siswa belum lengkap: '
-      + JSON.stringify(errors.slice(0, 5)));
+    const result = fail('Finalisasi gagal. ' + errors.length + ' siswa perlu dilengkapi.');
+    result.data = { errors: errors };
+    return result;
   }
 
   toFinalize.forEach(function (n) {
@@ -6660,6 +6676,8 @@ function _getReportTemplateId() {
   return id;
 }
 
+const REPORT_EMPTY_EKSKUL_ROW_MARKER = '__RAPOR_EMPTY_EKSKUL_ROW__';
+
 function _buildReportPlaceholders(idSiswa, idTa) {
   const data = _buildReportData(idSiswa, idTa);
   const kepsekData = data.kepala_sekolah;
@@ -6709,7 +6727,8 @@ function _buildReportPlaceholders(idSiswa, idTa) {
       ekskulRows['E' + i + '_NILAI'] = e.nilai || '-';
       ekskulRows['E' + i + '_DESK'] = e.deskripsi || '-';
     } else {
-      ekskulRows['E' + i + '_KEG'] = '';
+      ekskulRows['E' + i + '_KEG'] =
+        i === 1 && data.ekskul.length === 0 ? REPORT_EMPTY_EKSKUL_ROW_MARKER : '';
       ekskulRows['E' + i + '_NILAI'] = '';
       ekskulRows['E' + i + '_DESK'] = '';
     }
@@ -6941,6 +6960,7 @@ function _fillReportDoc(placeholders, options) {
   }
 
   _cleanupEmptyTableRows(body);
+  body.replaceText(REPORT_EMPTY_EKSKUL_ROW_MARKER, '');
 
   if (!options.isGenap) {
     _removeSectionByHeading(body, 'F. Keputusan Kenaikan Kelas');

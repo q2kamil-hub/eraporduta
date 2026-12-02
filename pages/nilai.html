@@ -995,6 +995,54 @@ INPUT NILAI PAGE — FINAL v3
   // ----------------------------------------------------------------
   // FINALIZE
   // ----------------------------------------------------------------
+  function getFinalizeErrorsFromGradeData() {
+    const errors = [];
+    const siswaArr = gradeData ? (gradeData.siswa || []) : [];
+    siswaArr.forEach(function (s, index) {
+      let reason = '';
+      if (!s.id_nilai) {
+        reason = 'belum ada baris nilai';
+      } else if (String(s.nilai).trim() === '') {
+        reason = 'nilai kosong';
+      } else if (!s.capaian_tp || s.capaian_tp.length === 0) {
+        reason = 'belum ada capaian TP';
+      }
+      if (reason) {
+        errors.push({
+          nomor: index + 1,
+          nama: s.siswa.nama_lengkap,
+          reason: reason
+        });
+      }
+    });
+    return errors;
+  }
+
+  function getFinalizeReasonText(reason) {
+    if (reason === 'belum ada baris nilai') return 'Data nilai belum dibuat.';
+    if (reason === 'nilai kosong') return 'Nilai belum diisi.';
+    if (reason === 'belum ada capaian TP') return 'Belum memilih capaian TP.';
+    return reason || 'Data belum lengkap.';
+  }
+
+  function buildFinalizeErrorHtml(res) {
+    let errors = res.data && Array.isArray(res.data.errors) ? res.data.errors : [];
+    if (errors.length === 0) errors = getFinalizeErrorsFromGradeData();
+    if (errors.length === 0) {
+      return '<div class="error">✕ ' + App.escapeHtml(res.message) + '</div>';
+    }
+
+    const items = errors.map(function (item) {
+      const location = item.nomor ? 'Baris ' + item.nomor + ' — ' : '';
+      return '<li><b>' + App.escapeHtml(location + (item.nama || 'Siswa')) + '</b>: ' +
+        App.escapeHtml(getFinalizeReasonText(item.reason)) + '</li>';
+    }).join('');
+
+    return '<div class="error">✕ Finalisasi gagal. ' + errors.length +
+      ' siswa perlu dilengkapi:</div>' +
+      '<ol style="padding-left:22px; margin:6px 0;">' + items + '</ol>';
+  }
+
   async function doFinalize() {
     if (!currentPem) return;
     const ok = await App.confirmDialog({
@@ -1027,7 +1075,7 @@ INPUT NILAI PAGE — FINAL v3
         }, 1500);
       } else {
         ProgressModal._status.textContent = 'Gagal!';
-        ProgressModal._detail.innerHTML = '<div class="error">✕ ' + App.escapeHtml(res.message) + '</div>';
+        ProgressModal._detail.innerHTML = buildFinalizeErrorHtml(res);
         ProgressModal._footer.style.display = 'flex';
       }
     } catch (e) {
