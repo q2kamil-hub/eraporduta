@@ -106,6 +106,9 @@
     <div class="card-header">
       <h3>Nilai Peserta Ekskul</h3>
       <div class="card-actions">
+        <button class="btn btn-accent btn-sm" id="btn-magic-deskripsi">
+          ✨ Magic Deskripsi
+        </button>
         <button class="btn btn-primary btn-sm" id="btn-save-nilai">
           <span class="loading d-none" id="load-save-nilai"></span>
           💾 Simpan Nilai
@@ -194,6 +197,7 @@ EKSKUL PAGE (LENGKAP)
     document.getElementById('ek-filter-ta').addEventListener('change', onTaChange);
     document.getElementById('ek-filter-ekskul').addEventListener('change', onEkskulChange);
     document.getElementById('ek-filter-kelas').addEventListener('change', onKelasChange);
+    document.getElementById('btn-magic-deskripsi').addEventListener('click', openMagicDescriptionModal);
     document.getElementById('btn-save-nilai').addEventListener('click', saveAll);
     document.getElementById('btn-preview').addEventListener('click', openPreviewModal);
     document.getElementById('btn-add-ekskul').addEventListener('click', openCreateModal);
@@ -714,6 +718,155 @@ EKSKUL PAGE (LENGKAP)
     } else {
       App.toast.error(res.message);
     }
+  }
+
+  function openMagicDescriptionModal() {
+    if (!nilaiData || !currentEkskul || !currentKelas) {
+      App.toast.info('Pilih ekskul dan kelas terlebih dahulu.');
+      return;
+    }
+
+    const gradeSelects = App.qsa('.nilai-select', document.getElementById('ek-tbody'));
+    const selectedItems = [];
+    gradeSelects.forEach(function (select) {
+      const grade = String(select.value || '').toUpperCase();
+      if (VALID_NILAI.indexOf(grade) !== -1) {
+        selectedItems.push({
+          idSiswa: select.getAttribute('data-id-siswa'),
+          nilai: grade
+        });
+      }
+    });
+
+    if (selectedItems.length === 0) {
+      App.toast.warning('Pilih predikat A, B, C, atau D pada minimal satu siswa terlebih dahulu.');
+      return;
+    }
+
+    const gradeCounts = {};
+    selectedItems.forEach(function (item) {
+      gradeCounts[item.nilai] = (gradeCounts[item.nilai] || 0) + 1;
+    });
+    const gradeSummary = VALID_NILAI.filter(function (grade) {
+      return gradeCounts[grade];
+    }).map(function (grade) {
+      return grade + ': ' + gradeCounts[grade] + ' siswa';
+    }).join(' · ');
+
+    const modal = App.showModal({
+      title: 'Magic Deskripsi Ekskul',
+      size: 'md',
+      body: '<div class="mb-3" style="padding:10px; background:#f3f6f9; border-radius:6px;">' +
+        '<div class="text-sm text-muted">Ekskul · Kelas</div>' +
+        '<div class="text-bold">' + App.escapeHtml(currentEkskul.nama_ekskul || '') + ' · ' +
+          App.escapeHtml(currentKelas.nama_kelas || '') + '</div>' +
+        '<div class="text-sm mt-1">Deskripsi untuk ' + selectedItems.length +
+          ' siswa (' + gradeSummary + ').</div>' +
+      '</div>' +
+      '<div class="form-group">' +
+        '<label class="form-label">Konteks kegiatan <span class="required">*</span></label>' +
+        '<textarea id="magic-deskripsi-context" class="form-control" rows="4" maxlength="1000" ' +
+          'placeholder="Contoh: latihan angklung, menjaga tempo, kekompakan, dan berani tampil di depan kelompok."></textarea>' +
+        '<div class="form-help">Tuliskan kegiatan, keterampilan, atau sikap yang diamati. AI akan menyesuaikan deskripsi dengan predikat siswa dan membatasi tiap deskripsi maksimal 100 karakter. Siswa dengan predikat sama mendapat deskripsi awal yang sama; Anda dapat mengeditnya.</div>' +
+      '</div>',
+      footer: '<button class="btn btn-ghost" data-action="cancel">Batal</button>' +
+        '<button class="btn btn-accent" data-action="generate">Generate Deskripsi</button>'
+    });
+
+    const contextInput = modal.getBody().querySelector('#magic-deskripsi-context');
+    const cancelButton = modal.getFooter().querySelector('[data-action="cancel"]');
+    const generateButton = modal.getFooter().querySelector('[data-action="generate"]');
+    cancelButton.addEventListener('click', modal.close);
+    contextInput.focus();
+
+    generateButton.addEventListener('click', async function () {
+      const context = contextInput.value.trim();
+      if (!context) {
+        App.toast.warning('Jelaskan konteks kegiatan ekskul terlebih dahulu.');
+        contextInput.focus();
+        return;
+      }
+
+      generateButton.disabled = true;
+      generateButton.textContent = 'Menghasilkan...';
+      const payload = {
+        id_ekskul: currentEkskul.id_ekskul,
+        context: context,
+        predicates: Object.keys(gradeCounts)
+      };
+      if (currentTA) payload.id_tahun_ajaran = currentTA.id_tahun_ajaran;
+      const requestSelection = {
+        idEkskul: currentEkskul.id_ekskul,
+        idKelas: currentKelas.id_kelas,
+        idTahunAjaran: currentTA ? currentTA.id_tahun_ajaran : ''
+      };
+
+      const res = await App.apiCall('generateExtracurricularDescriptions', payload);
+      generateButton.disabled = false;
+      generateButton.textContent = 'Generate Deskripsi';
+
+      if (!res.success) {
+        App.toast.error(res.message || 'Deskripsi gagal dibuat.');
+        return;
+      }
+
+      if (!currentEkskul || !currentKelas
+          || currentEkskul.id_ekskul !== requestSelection.idEkskul
+          || currentKelas.id_kelas !== requestSelection.idKelas
+          || (currentTA ? currentTA.id_tahun_ajaran : '') !== requestSelection.idTahunAjaran) {
+        App.toast.warning('Pilihan ekskul, kelas, atau tahun ajaran berubah saat AI memproses. Hasil tidak diterapkan.');
+        return;
+      }
+
+      const descriptions = res.data && res.data.descriptions;
+      const textareas = App.qsa('.deskripsi-textarea', document.getElementById('ek-tbody'));
+      const currentGradeSelects = App.qsa('.nilai-select', document.getElementById('ek-tbody'));
+      const targets = [];
+      for (let i = 0; i < selectedItems.length; i++) {
+        const item = selectedItems[i];
+        const description = descriptions && descriptions[item.nilai];
+        if (typeof description !== 'string' || description.length > 100) {
+          App.toast.error('Hasil predikat ' + item.nilai + ' tidak tersedia atau melebihi 100 karakter. Coba generate kembali.');
+          return;
+        }
+
+        let textarea = null;
+        let gradeSelect = null;
+        textareas.forEach(function (field) {
+          if (field.getAttribute('data-id-siswa') === item.idSiswa) textarea = field;
+        });
+        currentGradeSelects.forEach(function (field) {
+          if (field.getAttribute('data-id-siswa') === item.idSiswa) gradeSelect = field;
+        });
+        if (!textarea || !gradeSelect) {
+          App.toast.error('Baris nilai siswa tidak ditemukan. Muat ulang daftar nilai lalu coba lagi.');
+          return;
+        }
+        if (String(gradeSelect.value || '').toUpperCase() !== item.nilai) {
+          App.toast.warning('Predikat siswa berubah saat AI memproses. Generate kembali agar deskripsinya sesuai.');
+          return;
+        }
+        targets.push({
+          item: item,
+          textarea: textarea,
+          description: description
+        });
+      }
+
+      targets.forEach(function (target) {
+        const item = target.item;
+        target.textarea.value = target.description;
+        if (!localNilai[item.idSiswa]) {
+          localNilai[item.idSiswa] = { nilai: item.nilai, deskripsi: '' };
+        }
+        localNilai[item.idSiswa].nilai = item.nilai;
+        localNilai[item.idSiswa].deskripsi = target.description;
+        dirtyNilai[item.idSiswa] = true;
+      });
+
+      modal.close();
+      App.toast.success('Deskripsi dibuat. Periksa hasilnya, lalu klik Simpan Nilai untuk menyimpan.');
+    });
   }
 
   // ----------------------------------------------------------------

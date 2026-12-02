@@ -115,6 +115,9 @@
     <div class="card-header">
       <h3>Nilai Peserta Kokurikuler</h3>
       <div class="card-actions">
+        <button class="btn btn-accent btn-sm" id="btn-magic-deskripsi">
+          ✨ Magic Deskripsi
+        </button>
         <button class="btn btn-primary btn-sm" id="btn-save-nilai">
           <span class="loading d-none" id="load-save-nilai"></span>
           💾 Simpan Nilai
@@ -249,6 +252,7 @@ KOKURIKULER PAGE
     document.getElementById('kok-filter-ta').addEventListener('change', onTaChange);
     document.getElementById('kok-filter-kegiatan').addEventListener('change', onKegiatanChange);
     document.getElementById('kok-filter-kelas').addEventListener('change', onKelasChange);
+    document.getElementById('btn-magic-deskripsi').addEventListener('click', openMagicDescriptionModal);
     document.getElementById('btn-save-nilai').addEventListener('click', saveAll);
     document.getElementById('btn-preview').addEventListener('click', openPreviewModal);
     document.getElementById('btn-add-kegiatan').addEventListener('click', openCreateModal);
@@ -821,6 +825,157 @@ KOKURIKULER PAGE
     } else {
       App.toast.error(res.message);
     }
+  }
+
+  function openMagicDescriptionModal() {
+    if (!nilaiData || !currentKegiatan || !currentKelas) {
+      App.toast.info('Pilih kegiatan dan kelas terlebih dahulu.');
+      return;
+    }
+
+    const predikatSelects = App.qsa('.predikat-select', document.getElementById('kok-tbody'));
+    const selectedItems = [];
+    predikatSelects.forEach(function (select) {
+      const predikat = String(select.value || '').toUpperCase();
+      if (VALID_PREDIKAT.indexOf(predikat) !== -1) {
+        selectedItems.push({
+          idSiswa: select.getAttribute('data-id-siswa'),
+          predikat: predikat
+        });
+      }
+    });
+
+    if (selectedItems.length === 0) {
+      App.toast.warning('Pilih predikat SB, B, C, atau PB pada minimal satu siswa terlebih dahulu.');
+      return;
+    }
+
+    const predikatCounts = {};
+    selectedItems.forEach(function (item) {
+      predikatCounts[item.predikat] = (predikatCounts[item.predikat] || 0) + 1;
+    });
+    const predikatSummary = VALID_PREDIKAT.filter(function (predikat) {
+      return predikatCounts[predikat];
+    }).map(function (predikat) {
+      return predikat + ': ' + predikatCounts[predikat] + ' siswa';
+    }).join(' · ');
+
+    const modal = App.showModal({
+      title: 'Magic Deskripsi Kokurikuler',
+      size: 'md',
+      body: '<div class="mb-3" style="padding:10px; background:#f3f6f9; border-radius:6px;">' +
+        '<div class="text-sm text-muted">Tema · Kegiatan · Kelas</div>' +
+        '<div class="text-bold">' + App.escapeHtml(currentKegiatan.tema || '') + ' · ' +
+          App.escapeHtml(currentKegiatan.nama_kegiatan || '') + ' · ' +
+          App.escapeHtml(currentKelas.nama_kelas || '') + '</div>' +
+        '<div class="text-sm mt-1">Deskripsi untuk ' + selectedItems.length +
+          ' siswa (' + predikatSummary + ').</div>' +
+      '</div>' +
+      '<div class="form-group">' +
+        '<label class="form-label">Konteks kegiatan <span class="required">*</span></label>' +
+        '<textarea id="magic-deskripsi-context" class="form-control" rows="4" maxlength="1000" ' +
+          'placeholder="Contoh: siswa merancang poster anti-perundungan, berbagi tugas, dan menyampaikan pesan dengan percaya diri."></textarea>' +
+        '<div class="form-help">Jelaskan aktivitas dan sikap atau keterampilan yang diamati. Tema dan nama kegiatan akan ikut menjadi konteks AI. Tiap deskripsi maksimal 100 karakter. Siswa dengan predikat sama mendapat deskripsi awal yang sama dan dapat diedit satu per satu. Membutuhkan kuota API AI.</div>' +
+      '</div>',
+      footer: '<button class="btn btn-ghost" data-action="cancel">Batal</button>' +
+        '<button class="btn btn-accent" data-action="generate">Generate Deskripsi</button>'
+    });
+
+    const contextInput = modal.getBody().querySelector('#magic-deskripsi-context');
+    const cancelButton = modal.getFooter().querySelector('[data-action="cancel"]');
+    const generateButton = modal.getFooter().querySelector('[data-action="generate"]');
+    cancelButton.addEventListener('click', modal.close);
+    contextInput.focus();
+
+    generateButton.addEventListener('click', async function () {
+      const context = contextInput.value.trim();
+      if (!context) {
+        App.toast.warning('Jelaskan konteks kegiatan kokurikuler terlebih dahulu.');
+        contextInput.focus();
+        return;
+      }
+
+      generateButton.disabled = true;
+      generateButton.textContent = 'Menghasilkan...';
+      const payload = {
+        id_kokurikuler: currentKegiatan.id_kokurikuler,
+        id_kelas: currentKelas.id_kelas,
+        context: context,
+        predicates: Object.keys(predikatCounts)
+      };
+      if (currentTA) payload.id_tahun_ajaran = currentTA.id_tahun_ajaran;
+      const requestSelection = {
+        idKegiatan: currentKegiatan.id_kokurikuler,
+        idKelas: currentKelas.id_kelas,
+        idTahunAjaran: currentTA ? currentTA.id_tahun_ajaran : ''
+      };
+
+      const res = await App.apiCall('generateCoCurricularDescriptions', payload);
+      generateButton.disabled = false;
+      generateButton.textContent = 'Generate Deskripsi';
+
+      if (!res.success) {
+        App.toast.error(res.message || 'Deskripsi gagal dibuat.');
+        return;
+      }
+
+      if (!currentKegiatan || !currentKelas
+          || currentKegiatan.id_kokurikuler !== requestSelection.idKegiatan
+          || currentKelas.id_kelas !== requestSelection.idKelas
+          || (currentTA ? currentTA.id_tahun_ajaran : '') !== requestSelection.idTahunAjaran) {
+        App.toast.warning('Pilihan kegiatan, kelas, atau tahun ajaran berubah saat AI memproses. Hasil tidak diterapkan.');
+        return;
+      }
+
+      const descriptions = res.data && res.data.descriptions;
+      const textareas = App.qsa('.deskripsi-textarea', document.getElementById('kok-tbody'));
+      const currentPredikatSelects = App.qsa('.predikat-select', document.getElementById('kok-tbody'));
+      const targets = [];
+      for (let i = 0; i < selectedItems.length; i++) {
+        const item = selectedItems[i];
+        const description = descriptions && descriptions[item.predikat];
+        if (typeof description !== 'string' || description.length > 100) {
+          App.toast.error('Hasil predikat ' + item.predikat + ' tidak tersedia atau melebihi 100 karakter. Coba generate kembali.');
+          return;
+        }
+
+        let textarea = null;
+        let predikatSelect = null;
+        textareas.forEach(function (field) {
+          if (field.getAttribute('data-id-siswa') === item.idSiswa) textarea = field;
+        });
+        currentPredikatSelects.forEach(function (field) {
+          if (field.getAttribute('data-id-siswa') === item.idSiswa) predikatSelect = field;
+        });
+        if (!textarea || !predikatSelect) {
+          App.toast.error('Baris nilai siswa tidak ditemukan. Muat ulang daftar nilai lalu coba lagi.');
+          return;
+        }
+        if (String(predikatSelect.value || '').toUpperCase() !== item.predikat) {
+          App.toast.warning('Predikat siswa berubah saat AI memproses. Generate kembali agar deskripsinya sesuai.');
+          return;
+        }
+        targets.push({
+          item: item,
+          textarea: textarea,
+          description: description
+        });
+      }
+
+      targets.forEach(function (target) {
+        const item = target.item;
+        target.textarea.value = target.description;
+        if (!localNilai[item.idSiswa]) {
+          localNilai[item.idSiswa] = { predikat: item.predikat, deskripsi: '' };
+        }
+        localNilai[item.idSiswa].predikat = item.predikat;
+        localNilai[item.idSiswa].deskripsi = target.description;
+        dirtyNilai[item.idSiswa] = true;
+      });
+
+      modal.close();
+      App.toast.success('Deskripsi dibuat. Periksa hasilnya, lalu klik Simpan Nilai untuk menyimpan.');
+    });
   }
 
   // ----------------------------------------------------------------
