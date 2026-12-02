@@ -72,7 +72,9 @@ const STRUCTURE = {
     kokurikuler: ['id_kokurikuler','tema','nama_kegiatan','fase','aktif'],
     pembina_ekskul: ['id_pembina','id_tahun_ajaran','id_guru','id_ekskul'],
     koordinator_kokurikuler: ['id_koordinator','id_tahun_ajaran','id_guru'],
-    report_setting: ['id_setting','id_tahun_ajaran','tempat','tanggal','show_number','show_photo','signature_mode']
+    report_setting: ['id_setting','id_tahun_ajaran','tempat','tanggal','show_number','show_photo','signature_mode'],
+    guru_ttd: ['id_guru','file_id','mime_type','updated_at'],
+    report_setting_wali: ['id_setting','id_tahun_ajaran','id_kelas','signature_mode','updated_by','updated_at']
   },
   TRANSAKSI: {
     tujuan_pembelajaran: ['id_tp','id_mapel','fase','tingkat','kode_tp','deskripsi_tp','aktif'],
@@ -404,6 +406,20 @@ function getSheetData(ss, sheetName) {
   return rows;
 }
 
+function _ensureMasterSheet(sheetName) {
+  const headers = STRUCTURE.MASTER[sheetName];
+  if (!headers) throw new Error('Struktur sheet master tidak ditemukan: ' + sheetName);
+  const ss = getMasterSS();
+  let sheet = ss.getSheetByName(sheetName);
+  if (!sheet) {
+    sheet = ss.insertSheet(sheetName);
+    sheet.getRange(1, 1, 1, headers.length).setValues([headers]);
+  } else if (sheet.getLastRow() === 0) {
+    sheet.getRange(1, 1, 1, headers.length).setValues([headers]);
+  }
+  return sheet;
+}
+
 /**
  * Kolom yang WAJIB disimpan sebagai text (leading zero tidak boleh hilang)
  */
@@ -471,7 +487,7 @@ function _getOrCreateFolder(name, parent) {
   return parent.createFolder(name);
 }
 
-function _uploadFileToDrive(base64Data, filename, mimeType, subfolderName) {
+function _uploadFileToDrive(base64Data, filename, mimeType, subfolderName, shareWithAnyone) {
   if (!base64Data) throw new Error('Data file kosong');
   if (!filename) throw new Error('Nama file kosong');
 
@@ -494,7 +510,9 @@ function _uploadFileToDrive(base64Data, filename, mimeType, subfolderName) {
     filename
   );
   const file = subfolder.createFile(blob);
-  file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+  if (shareWithAnyone !== false) {
+    file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
+  }
 
   return 'https://drive.google.com/uc?export=view&id=' + file.getId();
 }
@@ -1468,6 +1486,77 @@ function handleUploadPrincipalSignature(token, payload) {
   return ok({ url: url }, 'TTD kepala sekolah diupload');
 }
 
+function handleUploadTeacherSignature(token, payload) {
+  const session = requireAuth(token);
+  requireRole(session, 'admin');
+  payload = payload || {};
+  if (!payload.id_guru) return fail('id_guru wajib diisi');
+
+  const mimeType = String(payload.mimeType || '').toLowerCase();
+  if (mimeType !== 'image/png' && mimeType !== 'image/jpeg') {
+    return fail('TTD harus berupa gambar PNG atau JPEG');
+  }
+  if (!payload.base64) return fail('File TTD kosong');
+
+  let encoded = String(payload.base64);
+  const commaIndex = encoded.indexOf(',');
+  if (encoded.indexOf('data:') === 0 && commaIndex !== -1) {
+    encoded = encoded.substring(commaIndex + 1);
+  }
+  const imageBytes = Utilities.base64Decode(encoded);
+  if (imageBytes.length > 2 * 1024 * 1024) {
+    return fail('Ukuran TTD maksimal 2 MB');
+  }
+  const isPng = imageBytes.length >= 8
+    && (imageBytes[0] & 255) === 137
+    && (imageBytes[1] & 255) === 80
+    && (imageBytes[2] & 255) === 78
+    && (imageBytes[3] & 255) === 71;
+  const isJpeg = imageBytes.length >= 3
+    && (imageBytes[0] & 255) === 255
+    && (imageBytes[1] & 255) === 216
+    && (imageBytes[2] & 255) === 255;
+  if ((mimeType === 'image/png' && !isPng)
+      || (mimeType === 'image/jpeg' && !isJpeg)) {
+    return fail('Isi file tidak sesuai dengan format gambar yang dipilih');
+  }
+
+  const ss = getMasterSS();
+  if (!findRowByField(ss, 'guru', 'id_guru', payload.id_guru)) {
+    return fail('Guru tidak ditemukan');
+  }
+
+  _ensureMasterSheet('guru_ttd');
+  const filename = String(payload.filename || 'ttd_wali_kelas.png')
+    .replace(/[\\\/:*?"<>|]/g, '_');
+  const url = _uploadFileToDrive(
+    encoded,
+    filename,
+    mimeType,
+    'TTD_WALI_KELAS',
+    false
+  );
+  const fileIdMatch = url.match(/[?&]id=([A-Za-z0-9_-]+)/i);
+  if (!fileIdMatch) throw new Error('ID file TTD wali kelas tidak ditemukan');
+
+  const signature = {
+    id_guru: payload.id_guru,
+    file_id: fileIdMatch[1],
+    mime_type: mimeType,
+    updated_at: new Date().toISOString()
+  };
+  const existing = getSheetData(ss, 'guru_ttd').find(function (r) {
+    return r.id_guru === payload.id_guru;
+  });
+  if (existing) {
+    updateRowByField(ss, 'guru_ttd', 'id_guru', payload.id_guru, signature);
+  } else {
+    appendRow(ss, 'guru_ttd', signature);
+  }
+
+  return ok({ has_ttd: true }, 'TTD wali kelas disimpan secara privat');
+}
+
 // ------------------------------------------------------
 // HANDLER: TAHUN AJARAN
 // ------------------------------------------------------
@@ -1638,7 +1727,7 @@ function handleCopyPreviousYear(token, payload) {
 // ------------------------------------------------------
 
 function handleGetTeachers(token, payload) {
-  requireAuth(token);
+  const session = requireAuth(token);
   payload = payload || {};
   const ss = getMasterSS();
   let rows = getSheetData(ss, 'guru');
@@ -1652,6 +1741,14 @@ function handleGetTeachers(token, payload) {
   const roles = getSheetData(ss, 'user_role');
   const roleMap = {};
   roles.forEach(function (r) { roleMap[r.id_guru] = r; });
+  const signatureMap = {};
+  const isAdmin = session.roles.indexOf('admin') !== -1;
+  if (isAdmin) {
+    _ensureMasterSheet('guru_ttd');
+    getSheetData(ss, 'guru_ttd').forEach(function (r) {
+      signatureMap[r.id_guru] = true;
+    });
+  }
 
   const result = rows.map(function (g) {
     const r = roleMap[g.id_guru] || {};
@@ -1664,6 +1761,7 @@ function handleGetTeachers(token, payload) {
       pembina_ekskul: String(r.is_pembina_ekskul).toUpperCase() === 'TRUE',
       kepala_sekolah: String(r.is_kepala_sekolah).toUpperCase() === 'TRUE'
     };
+    if (isAdmin) clean.has_ttd = !!signatureMap[g.id_guru];
     return clean;
   });
 
@@ -3794,12 +3892,63 @@ function handleGetGrades(token, payload) {
   }, 'OK');
 }
 
+function _gradeSaveProgressKey(progressId) {
+  const id = String(progressId || '');
+  if (!/^[A-Za-z0-9_-]{8,80}$/.test(id)) return '';
+  return 'GRADE_SAVE_PROGRESS_' + id;
+}
+
+function _setGradeSaveProgress(progressId, ownerId, current, total, status, message, lastResult) {
+  if (!progressId) return;
+  const key = _gradeSaveProgressKey(progressId);
+  if (!key) throw new Error('progress_id tidak valid');
+  const progress = {
+    owner_id: ownerId || '',
+    current: current,
+    total: total,
+    progress: total > 0 ? Math.round((current / total) * 100) : 100,
+    status: status,
+    message: message
+  };
+  if (lastResult) progress.last_result = lastResult;
+  CacheService.getScriptCache().put(key, JSON.stringify(progress), 600);
+}
+
+function handleGetGradeSaveProgress(token, payload) {
+  const session = requireAuth(token);
+  payload = payload || {};
+  const key = _gradeSaveProgressKey(payload.progress_id);
+  if (!key) return fail('progress_id tidak valid');
+
+  const cached = CacheService.getScriptCache().get(key);
+  if (!cached) {
+    return ok({
+      current: 0,
+      total: 0,
+      progress: 0,
+      status: 'pending',
+      message: 'Menunggu proses dimulai...'
+    }, 'OK');
+  }
+
+  const progress = JSON.parse(cached);
+  if (progress.owner_id && progress.owner_id !== session.id_guru) {
+    return fail('Akses progres simpan nilai ditolak');
+  }
+  delete progress.owner_id;
+  return ok(progress, 'OK');
+}
+
 function handleSaveGrade(token, payload) {
   const session = requireAuth(token);
   payload = payload || {};
   if (!payload.id_pembelajaran) return fail('id_pembelajaran wajib diisi');
   if (!payload.items || !Array.isArray(payload.items) || payload.items.length === 0) {
     return fail('items (array) wajib diisi');
+  }
+  const progressId = String(payload.progress_id || '');
+  if (progressId && !_gradeSaveProgressKey(progressId)) {
+    return fail('progress_id tidak valid');
   }
 
   _ensureCanManageNilai(session, payload.id_pembelajaran);
@@ -3814,44 +3963,87 @@ function handleSaveGrade(token, payload) {
   const ss = getTransaksiSS();
   const saved = [];
   const errors = [];
+  let processed = 0;
+  _setGradeSaveProgress(
+    progressId, session.id_guru, 0, payload.items.length,
+    'processing', 'Mulai menyimpan nilai...'
+  );
 
   payload.items.forEach(function (item) {
-    if (!item.id_siswa) {
-      errors.push({ id_siswa: null, reason: 'id_siswa kosong' });
-      return;
-    }
-    if (!validIds[item.id_siswa]) {
-      errors.push({ id_siswa: item.id_siswa, reason: 'siswa tidak aktif di kelas & TA ini' });
-      return;
-    }
+    item = item || {};
+    const errorCountBefore = errors.length;
+    try {
+      if (!item.id_siswa) {
+        errors.push({ id_siswa: null, reason: 'id_siswa kosong' });
+        return;
+      }
+      if (!validIds[item.id_siswa]) {
+        errors.push({ id_siswa: item.id_siswa, reason: 'siswa tidak aktif di kelas & TA ini' });
+        return;
+      }
 
-    const nilaiRaw = item.nilai;
-    if (nilaiRaw === null || nilaiRaw === undefined || String(nilaiRaw).trim() === '') {
+      const nilaiRaw = item.nilai;
+      if (nilaiRaw === null || nilaiRaw === undefined || String(nilaiRaw).trim() === '') {
+        const n = _getOrCreateNilaiRow(pem.id_tahun_ajaran, item.id_siswa, payload.id_pembelajaran);
+        if (String(n.status) === 'Final') {
+          errors.push({ id_siswa: item.id_siswa, reason: 'nilai sudah Final, reopen dulu' });
+          return;
+        }
+        updateRowByField(ss, 'nilai_akademik', 'id_nilai', n.id_nilai, { nilai: '' });
+        saved.push({ id_siswa: item.id_siswa, nilai: '', id_nilai: n.id_nilai });
+        return;
+      }
+
+      const nInt = Math.round(Number(nilaiRaw));
+      if (isNaN(nInt) || nInt < NILAI_CFG.MIN || nInt > NILAI_CFG.MAX) {
+        errors.push({ id_siswa: item.id_siswa, reason: 'nilai harus ' + NILAI_CFG.MIN + '-' + NILAI_CFG.MAX });
+        return;
+      }
+
       const n = _getOrCreateNilaiRow(pem.id_tahun_ajaran, item.id_siswa, payload.id_pembelajaran);
       if (String(n.status) === 'Final') {
         errors.push({ id_siswa: item.id_siswa, reason: 'nilai sudah Final, reopen dulu' });
         return;
       }
-      updateRowByField(ss, 'nilai_akademik', 'id_nilai', n.id_nilai, { nilai: '' });
-      saved.push({ id_siswa: item.id_siswa, nilai: '', id_nilai: n.id_nilai });
-      return;
-    }
 
-    const nInt = Math.round(Number(nilaiRaw));
-    if (isNaN(nInt) || nInt < NILAI_CFG.MIN || nInt > NILAI_CFG.MAX) {
-      errors.push({ id_siswa: item.id_siswa, reason: 'nilai harus ' + NILAI_CFG.MIN + '-' + NILAI_CFG.MAX });
-      return;
+      updateRowByField(ss, 'nilai_akademik', 'id_nilai', n.id_nilai, { nilai: nInt });
+      saved.push({ id_siswa: item.id_siswa, nilai: nInt, id_nilai: n.id_nilai });
+    } catch (e) {
+      errors.push({
+        id_siswa: item.id_siswa || null,
+        reason: e.message || String(e)
+      });
+    } finally {
+      processed++;
+      const itemError = errors.length > errorCountBefore
+        ? errors[errors.length - 1] : null;
+      const result = {
+        id_siswa: item.id_siswa || '',
+        success: !itemError,
+        reason: itemError ? itemError.reason : ''
+      };
+      _setGradeSaveProgress(
+        progressId,
+        session.id_guru,
+        processed,
+        payload.items.length,
+        'processing',
+        itemError
+          ? 'Gagal menyimpan siswa ' + (item.id_siswa || '-') + ': ' + itemError.reason
+          : 'Menyimpan nilai ' + processed + ' dari ' + payload.items.length,
+        result
+      );
     }
-
-    const n = _getOrCreateNilaiRow(pem.id_tahun_ajaran, item.id_siswa, payload.id_pembelajaran);
-    if (String(n.status) === 'Final') {
-      errors.push({ id_siswa: item.id_siswa, reason: 'nilai sudah Final, reopen dulu' });
-      return;
-    }
-
-    updateRowByField(ss, 'nilai_akademik', 'id_nilai', n.id_nilai, { nilai: nInt });
-    saved.push({ id_siswa: item.id_siswa, nilai: nInt, id_nilai: n.id_nilai });
   });
+
+  _setGradeSaveProgress(
+    progressId,
+    session.id_guru,
+    processed,
+    payload.items.length,
+    'completed',
+    'Selesai menyimpan nilai: ' + saved.length + ' berhasil, ' + errors.length + ' gagal'
+  );
 
   return ok({
     saved: saved,
@@ -6687,6 +6879,7 @@ function _buildReportData(idSiswa, idTa) {
       delete waliKelas.password;
     }
   }
+  const waliSignature = _getTeacherSignatureRecord(masterSS, waliKelas.id_guru);
 
   const pembelajarans = getSheetData(masterSS, 'pembelajaran').filter(function (p) {
     return p.id_kelas === kelas.id_kelas
@@ -6818,17 +7011,26 @@ function _buildReportData(idSiswa, idTa) {
   const settingRows = getSheetData(masterSS, 'report_setting').filter(function (r) {
     return String(r.id_tahun_ajaran) === String(idTa);
   });
+  _ensureMasterSheet('report_setting_wali');
+  const waliSetting = getSheetData(masterSS, 'report_setting_wali').find(function (r) {
+    return String(r.id_tahun_ajaran) === String(idTa) && r.id_kelas === kelas.id_kelas;
+  });
   const setting = settingRows.length > 0 ? {
     tempat: settingRows[0].tempat || '',
     tanggal: _toDateString(settingRows[0].tanggal),
     show_number: String(settingRows[0].show_number).toUpperCase() === 'TRUE',
     show_photo: String(settingRows[0].show_photo).toUpperCase() === 'TRUE',
-    signature_mode: settingRows[0].signature_mode || 'scan'
+    signature_mode: settingRows[0].signature_mode || 'scan',
+    wali_signature_mode: waliSetting && waliSetting.signature_mode === 'scan'
+      ? 'scan' : 'basah'
   } : {
-    tempat: '', tanggal: '', show_number: true, show_photo: true, signature_mode: 'scan'
+    tempat: '', tanggal: '', show_number: true, show_photo: true,
+    signature_mode: 'scan',
+    wali_signature_mode: waliSetting && waliSetting.signature_mode === 'scan'
+      ? 'scan' : 'basah'
   };
 
-  return {
+  const reportData = {
     sekolah: sekolah,
     kepala_sekolah: kepalaSekolah,
     wali_kelas: waliKelas,
@@ -6843,6 +7045,11 @@ function _buildReportData(idSiswa, idTa) {
     kenaikan_kelas: kenaikanKelas,
     setting: setting
   };
+  Object.defineProperty(reportData, '_waliTtdFileId', {
+    value: waliSignature && waliSignature.file_id ? String(waliSignature.file_id) : '',
+    enumerable: false
+  });
+  return reportData;
 }
 
 function _buildReportHtml(data) {
@@ -7123,6 +7330,111 @@ function handleUpdateReportSetting(token, payload) {
   }
 }
 
+function _getActiveHomeroomAssignment(ss, idTa, idKelas) {
+  return getSheetData(ss, 'wali_kelas').find(function (r) {
+    return String(r.id_tahun_ajaran) === String(idTa)
+      && r.id_kelas === idKelas
+      && (!r.tanggal_selesai || String(r.tanggal_selesai).trim() === '');
+  }) || null;
+}
+
+function _getTeacherSignatureRecord(ss, idGuru) {
+  if (!idGuru) return null;
+  _ensureMasterSheet('guru_ttd');
+  return getSheetData(ss, 'guru_ttd').find(function (r) {
+    return r.id_guru === idGuru;
+  }) || null;
+}
+
+function handleGetHomeroomSignatureSetting(token, payload) {
+  const session = requireAuth(token);
+  payload = payload || {};
+  const active = _getActiveAcademicYear();
+  const idTa = payload.id_tahun_ajaran || (active ? active.id_tahun_ajaran : '');
+  const idKelas = payload.id_kelas || '';
+  if (!idTa) return fail('Tidak ada tahun ajaran aktif');
+  if (!idKelas) return fail('id_kelas wajib diisi');
+
+  _ensureCanManageKelas(session, idKelas, idTa);
+  const ss = getMasterSS();
+  _ensureMasterSheet('report_setting_wali');
+  const found = getSheetData(ss, 'report_setting_wali').find(function (r) {
+    return String(r.id_tahun_ajaran) === String(idTa) && r.id_kelas === idKelas;
+  });
+  const assignment = _getActiveHomeroomAssignment(ss, idTa, idKelas);
+  const teacher = assignment
+    ? findRowByField(ss, 'guru', 'id_guru', assignment.id_guru)
+    : null;
+  const signature = _getTeacherSignatureRecord(
+    ss, teacher ? teacher.data.id_guru : ''
+  );
+  const guru = teacher ? teacher.data : {};
+
+  return ok({
+    id_tahun_ajaran: idTa,
+    id_kelas: idKelas,
+    signature_mode: found && found.signature_mode === 'scan' ? 'scan' : 'basah',
+    has_ttd: !!(signature && signature.file_id),
+    wali_name: guru.nama || ''
+  }, 'OK');
+}
+
+function handleUpdateHomeroomSignatureSetting(token, payload) {
+  const session = requireAuth(token);
+  payload = payload || {};
+  const active = _getActiveAcademicYear();
+  const idTa = payload.id_tahun_ajaran || (active ? active.id_tahun_ajaran : '');
+  const idKelas = payload.id_kelas || '';
+  const mode = String(payload.signature_mode || '').toLowerCase();
+  if (!idTa) return fail('Tidak ada tahun ajaran aktif');
+  if (!idKelas) return fail('id_kelas wajib diisi');
+  if (mode !== 'scan' && mode !== 'basah') {
+    return fail('Mode tanda tangan wali tidak valid');
+  }
+
+  _ensureCanManageKelas(session, idKelas, idTa);
+  const ss = getMasterSS();
+  const assignment = _getActiveHomeroomAssignment(ss, idTa, idKelas);
+  const teacher = assignment
+    ? findRowByField(ss, 'guru', 'id_guru', assignment.id_guru)
+    : null;
+  const signature = _getTeacherSignatureRecord(
+    ss, teacher ? teacher.data.id_guru : ''
+  );
+  if (mode === 'scan' && !(signature && signature.file_id)) {
+    return fail('Scan TTD belum tersedia. Admin perlu mengunggah TTD guru di Master Guru.');
+  }
+
+  _ensureMasterSheet('report_setting_wali');
+  const found = getSheetData(ss, 'report_setting_wali').find(function (r) {
+    return String(r.id_tahun_ajaran) === String(idTa) && r.id_kelas === idKelas;
+  });
+  const updates = {
+    signature_mode: mode,
+    updated_by: session.id_guru || '',
+    updated_at: new Date().toISOString()
+  };
+  if (found) {
+    updateRowByField(ss, 'report_setting_wali', 'id_setting', found.id_setting, updates);
+  } else {
+    appendRow(ss, 'report_setting_wali', {
+      id_setting: generateId('SETW'),
+      id_tahun_ajaran: idTa,
+      id_kelas: idKelas,
+      signature_mode: mode,
+      updated_by: updates.updated_by,
+      updated_at: updates.updated_at
+    });
+  }
+
+  return ok({
+    id_tahun_ajaran: idTa,
+    id_kelas: idKelas,
+    signature_mode: mode,
+    has_ttd: !!(signature && signature.file_id)
+  }, 'Pengaturan TTD wali diperbarui');
+}
+
 function handleGetReportTemplateStatus(token) {
   const session = requireAuth(token);
   requireRole(session, 'admin');
@@ -7172,6 +7484,18 @@ function handlePreviewReport(token, payload) {
 
   try {
     const data = _buildReportData(payload.id_siswa, idTa);
+    if (data.setting.wali_signature_mode === 'scan') {
+      if (!data._waliTtdFileId) {
+        return fail('Mode Scan TTD wali dipilih, tetapi file TTD wali belum tersedia di Master Guru');
+      }
+      data.ttd_wali_preview = _signatureImageDataUri(data._waliTtdFileId);
+    }
+    if (data.setting.signature_mode === 'scan'
+        && data.kepala_sekolah && data.kepala_sekolah.ttd_url) {
+      const kepsekFileId = _getSignatureFileId(data.kepala_sekolah.ttd_url);
+      data.ttd_kepsek_preview = _signatureImageDataUri(kepsekFileId);
+    }
+    if (data.kepala_sekolah) delete data.kepala_sekolah.ttd_url;
     return ok(data, 'OK');
   } catch (e) {
     return fail(e.message);
@@ -7192,7 +7516,7 @@ function _getReportTemplateId() {
   return id;
 }
 
-const REPORT_EMPTY_EKSKUL_ROW_MARKER = '__RAPOR_EMPTY_EKSKUL_ROW__';
+const REPORT_EMPTY_TABLE_ROW_MARKER = '__RAPOR_EMPTY_TABLE_ROW__';
 
 function _buildReportPlaceholders(idSiswa, idTa) {
   const data = _buildReportData(idSiswa, idTa);
@@ -7208,6 +7532,13 @@ function _buildReportPlaceholders(idSiswa, idTa) {
   const kepsek = data.kepala_sekolah;
   const wali = data.wali_kelas;
   const set = data.setting;
+  let waliTtdUrl = '';
+  if (set.wali_signature_mode === 'scan') {
+    if (!data._waliTtdFileId) {
+      throw new Error('Mode Scan TTD wali dipilih, tetapi file TTD wali belum tersedia di Master Guru');
+    }
+    waliTtdUrl = 'https://drive.google.com/uc?export=view&id=' + data._waliTtdFileId;
+  }
 
   const _namaGelar = function (obj) {
     if (!obj) return '-';
@@ -7227,7 +7558,7 @@ function _buildReportPlaceholders(idSiswa, idTa) {
       mapelRows['R' + i + '_NILAI'] = String(m.nilai || '-');
       mapelRows['R' + i + '_DESK'] = m.deskripsi || '-';
     } else {
-      mapelRows['R' + i + '_NO'] = '';
+      mapelRows['R' + i + '_NO'] = REPORT_EMPTY_TABLE_ROW_MARKER;
       mapelRows['R' + i + '_MAPPEL'] = '';
       mapelRows['R' + i + '_NILAI'] = '';
       mapelRows['R' + i + '_DESK'] = '';
@@ -7243,8 +7574,7 @@ function _buildReportPlaceholders(idSiswa, idTa) {
       ekskulRows['E' + i + '_NILAI'] = e.nilai || '-';
       ekskulRows['E' + i + '_DESK'] = e.deskripsi || '-';
     } else {
-      ekskulRows['E' + i + '_KEG'] =
-        i === 1 && data.ekskul.length === 0 ? REPORT_EMPTY_EKSKUL_ROW_MARKER : '';
+      ekskulRows['E' + i + '_KEG'] = REPORT_EMPTY_TABLE_ROW_MARKER;
       ekskulRows['E' + i + '_NILAI'] = '';
       ekskulRows['E' + i + '_DESK'] = '';
     }
@@ -7260,7 +7590,7 @@ function _buildReportPlaceholders(idSiswa, idTa) {
       kokRows['K' + i + '_PRED'] = c.predikat || '-';
       kokRows['K' + i + '_DESK'] = c.deskripsi || '-';
     } else {
-      kokRows['K' + i + '_KEG'] = '';
+      kokRows['K' + i + '_KEG'] = REPORT_EMPTY_TABLE_ROW_MARKER;
       kokRows['K' + i + '_PRED'] = '';
       kokRows['K' + i + '_DESK'] = '';
     }
@@ -7294,13 +7624,14 @@ function _buildReportPlaceholders(idSiswa, idTa) {
       NIP_KEPSEK: String((kepsek && kepsek.nip) || '-'),
       _IS_GENAP: isGenap ? '1' : '0',
       _TTD_KEPSEK_URL: (set.signature_mode === 'scan' && kepsek && kepsek.ttd_url)
-        ? kepsek.ttd_url : ''
+        ? kepsek.ttd_url : '',
+      _TTD_WALI_URL: waliTtdUrl
     }, mapelRows, ekskulRows, kokRows),
     data: data
   };
 }
 
-function _cleanupEmptyTableRows(body) {
+function _cleanupEmptyTableRows(body, marker) {
   for (let childIndex = body.getNumChildren() - 1; childIndex >= 0; childIndex--) {
     const child = body.getChild(childIndex);
     if (child.getType() !== DocumentApp.ElementType.TABLE) continue;
@@ -7308,8 +7639,11 @@ function _cleanupEmptyTableRows(body) {
     const table = child.asTable();
     for (let rowIndex = table.getNumRows() - 1; rowIndex >= 1; rowIndex--) {
       const row = table.getRow(rowIndex);
-      const text = String(row.getCell(0).getText() || '').trim();
-      if (text === '') table.removeRow(rowIndex);
+      let rowText = '';
+      for (let cellIndex = 0; cellIndex < row.getNumCells(); cellIndex++) {
+        rowText += String(row.getCell(cellIndex).getText() || '');
+      }
+      if (rowText.indexOf(marker) !== -1) table.removeRow(rowIndex);
     }
   }
 }
@@ -7343,11 +7677,30 @@ function _removeSectionByHeading(body, headingText) {
   }
 }
 
-function _insertImageAtPlaceholder(body, placeholderKey, imageUrl) {
+function _getSignatureFileId(imageUrl) {
   const url = String(imageUrl || '');
   if (!/^https:\/\/(?:drive\.google\.com|lh3\.googleusercontent\.com)\//i.test(url)) {
     throw new Error('URL TTD bukan URL Google Drive yang didukung');
   }
+  const fileIdMatch = url.match(/(?:[?&]id=|\/d\/)([A-Za-z0-9_-]+)/i);
+  if (!fileIdMatch) throw new Error('ID file Google Drive pada URL TTD tidak ditemukan');
+  return fileIdMatch[1];
+}
+
+function _signatureImageDataUri(fileId) {
+  if (!fileId) throw new Error('ID file TTD tidak tersedia');
+  const blob = DriveApp.getFileById(fileId).getBlob();
+  const contentType = String(blob.getContentType() || '');
+  if (contentType.indexOf('image/') !== 0) {
+    throw new Error('File TTD bukan gambar (Content-Type: ' + (contentType || 'tidak diketahui') + ')');
+  }
+  return 'data:' + contentType + ';base64,' +
+    Utilities.base64Encode(blob.getBytes());
+}
+
+function _insertImageAtPlaceholder(body, placeholderKey, imageUrl) {
+  const url = String(imageUrl || '');
+  const fileId = _getSignatureFileId(url);
 
   const pattern = String(placeholderKey).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const match = body.findText(pattern);
@@ -7363,20 +7716,7 @@ function _insertImageAtPlaceholder(body, placeholderKey, imageUrl) {
     throw new Error('Placeholder TTD berada pada elemen dokumen yang tidak didukung');
   }
 
-  const fileIdMatch = url.match(/(?:[?&]id=|\/d\/)([A-Za-z0-9_-]+)/i);
-  if (!fileIdMatch) throw new Error('ID file Google Drive pada URL TTD tidak ditemukan');
-
-  let blob;
-  if (/^https:\/\/lh3\.googleusercontent\.com\//i.test(url)) {
-    const response = UrlFetchApp.fetch(url, { muteHttpExceptions: true });
-    const statusCode = response.getResponseCode();
-    if (statusCode < 200 || statusCode >= 300) {
-      throw new Error('Gagal mengambil gambar TTD dari URL (HTTP ' + statusCode + ')');
-    }
-    blob = response.getBlob();
-  } else {
-    blob = DriveApp.getFileById(fileIdMatch[1]).getBlob();
-  }
+  const blob = DriveApp.getFileById(fileId).getBlob();
 
   const contentType = String(blob.getContentType() || '');
   if (contentType.indexOf('image/') !== 0) {
@@ -7440,7 +7780,7 @@ function _fillReportDoc(placeholders, options) {
   };
   doc.getTabs().forEach(replaceHeaderPlaceholders);
 
-  function _insertTtdBasahSpace(placeholderKey) {
+  function _insertTtdBasahSpace(placeholderKey, spacingAfterPt) {
     const pattern = '\\{\\{' + placeholderKey + '\\}\\}';
     const match = body.findText(pattern);
     if (!match) {
@@ -7459,10 +7799,17 @@ function _fillReportDoc(placeholders, options) {
       return false;
     }
 
-    container.setText('\u00A0');
-    container.setLineSpacing(3.0);
+    const textElement = match.getElement().asText();
+    const startOffset = match.getStartOffset();
+    const endOffset = match.getEndOffsetInclusive();
+    textElement.deleteText(startOffset, endOffset);
+    textElement.insertText(
+      Math.min(startOffset, textElement.getText().length),
+      '\u00A0'
+    );
+    container.setLineSpacing(1.0);
     container.setSpacingBefore(0);
-    container.setSpacingAfter(0);
+    container.setSpacingAfter(spacingAfterPt);
     Logger.log('TTD basah space inserted: ' + placeholderKey);
     return true;
   }
@@ -7471,16 +7818,20 @@ function _fillReportDoc(placeholders, options) {
     ', signature mode=' + (options.signatureMode || 'unknown'));
   if (options.ttdKepsekUrl) {
     _insertImageAtPlaceholder(body, '{{TTD_KEPSEK_IMG}}', options.ttdKepsekUrl);
-  } else if (!_insertTtdBasahSpace('TTD_KEPSEK_IMG')) {
+  } else if (!_insertTtdBasahSpace('TTD_KEPSEK_IMG', 72)) {
     body.replaceText('\\{\\{TTD_KEPSEK_IMG\\}\\}', '');
   }
 
-  if (!_insertTtdBasahSpace('TTD_WALI_IMG')) {
-    body.replaceText('\\{\\{TTD_WALI_IMG\\}\\}', '');
+  if (options.ttdWaliUrl) {
+    _insertImageAtPlaceholder(body, '{{TTD_WALI_IMG}}', options.ttdWaliUrl);
+  } else {
+    if (!_insertTtdBasahSpace('TTD_WALI_IMG', 82)) {
+      body.replaceText('\\{\\{TTD_WALI_IMG\\}\\}', '');
+    }
   }
 
-  _cleanupEmptyTableRows(body);
-  body.replaceText(REPORT_EMPTY_EKSKUL_ROW_MARKER, '');
+  _cleanupEmptyTableRows(body, REPORT_EMPTY_TABLE_ROW_MARKER);
+  body.replaceText(REPORT_EMPTY_TABLE_ROW_MARKER, '');
 
   if (!options.isGenap) {
     _removeSectionByHeading(body, 'F. Keputusan Kenaikan Kelas');
@@ -7903,6 +8254,7 @@ function handleGenerateReportPDF(token, payload) {
     _setReportPdfProgress(progressId, 35, 'processing', 'Mengisi template rapor...');
     const result = _fillReportDoc(built.placeholders, {
       ttdKepsekUrl: built.placeholders._TTD_KEPSEK_URL,
+      ttdWaliUrl: built.placeholders._TTD_WALI_URL,
       signatureMode: built.data.setting.signature_mode,
       isGenap: built.placeholders._IS_GENAP === '1'
     });
@@ -7955,6 +8307,7 @@ function handleGenerateAllReportsPDF(token, payload) {
       const built = _buildReportPlaceholders(siswaList[i].id_siswa, idTa);
       const report = _fillReportDoc(built.placeholders, {
         ttdKepsekUrl: built.placeholders._TTD_KEPSEK_URL,
+        ttdWaliUrl: built.placeholders._TTD_WALI_URL,
         signatureMode: built.data.setting.signature_mode,
         isGenap: built.placeholders._IS_GENAP === '1'
       });
@@ -8458,6 +8811,7 @@ function doPost(e) {
       case 'createTeacher':          result = handleCreateTeacher(token, payload); break;
       case 'updateTeacher':          result = handleUpdateTeacher(token, payload); break;
       case 'deleteTeacher':          result = handleDeleteTeacher(token, payload); break;
+      case 'uploadTeacherSignature':  result = handleUploadTeacherSignature(token, payload); break;
       case 'resetTeacherPassword':   result = handleResetTeacherPassword(token, payload); break;
       case 'generateUsername':       result = handleGenerateUsername(token, payload); break;
 
@@ -8519,6 +8873,7 @@ function doPost(e) {
       // ===== NILAI AKADEMIK =====
       case 'getGrades':            result = handleGetGrades(token, payload); break;
       case 'saveGrade':            result = handleSaveGrade(token, payload); break;
+      case 'getGradeSaveProgress':  result = handleGetGradeSaveProgress(token, payload); break;
       case 'saveAchievementTP':    result = handleSaveAchievementTP(token, payload); break;
       case 'saveUnfinishedTP':     result = handleSaveUnfinishedTP(token, payload); break;
       case 'saveCapaianTP':        result = handleSaveCapaianTP(token, payload); break;
@@ -8578,6 +8933,8 @@ function doPost(e) {
       // ===== CETAK =====
       case 'getReportSetting':        result = handleGetReportSetting(token, payload); break;
       case 'updateReportSetting':     result = handleUpdateReportSetting(token, payload); break;
+      case 'getHomeroomSignatureSetting': result = handleGetHomeroomSignatureSetting(token, payload); break;
+      case 'updateHomeroomSignatureSetting': result = handleUpdateHomeroomSignatureSetting(token, payload); break;
       case 'getReportTemplateStatus': result = handleGetReportTemplateStatus(token); break;
       case 'setReportTemplateId':     result = handleSetReportTemplateId(token, payload); break;
       case 'previewReport':           result = handlePreviewReport(token, payload); break;

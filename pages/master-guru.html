@@ -224,6 +224,15 @@
           '<input type="text" id="f-niy" class="form-control" value="' + App.escapeHtml(guru.niy || '') + '" placeholder="Untuk Non ASN">' +
         '</div>' +
       '</div>' +
+      '<div class="form-group">' +
+        '<label class="form-label">Tanda Tangan Digital Guru (untuk Wali Kelas)</label>' +
+        '<input type="file" id="f-ttd" class="form-control" accept="image/png,image/jpeg">' +
+        '<div class="form-help">' +
+          (guru.has_ttd
+            ? 'TTD sudah diunggah. Pilih file baru untuk menggantinya.'
+            : 'Format PNG/JPEG, maksimal 2 MB. File disimpan privat di Google Drive.') +
+        '</div>' +
+      '</div>' +
       '<div class="form-row">' +
         '<div class="form-group">' +
           '<label class="form-label">Jenis Kepegawaian</label>' +
@@ -314,12 +323,31 @@
     });
   }
 
+  function readFileAsDataUrl(file) {
+    return new Promise(function (resolve, reject) {
+      const reader = new FileReader();
+      reader.onload = function () { resolve(reader.result); };
+      reader.onerror = function () { reject(new Error('File TTD gagal dibaca')); };
+      reader.readAsDataURL(file);
+    });
+  }
+
   async function submitForm(modal, existingGuru) {
     const b = modal.getBody();
     const nama = b.querySelector('#f-nama').value.trim();
     if (!nama) {
       App.toast.error('Nama wajib diisi');
       b.querySelector('#f-nama').focus();
+      return;
+    }
+
+    const ttdFile = b.querySelector('#f-ttd').files[0] || null;
+    if (ttdFile && ttdFile.type !== 'image/png' && ttdFile.type !== 'image/jpeg') {
+      App.toast.error('TTD harus berupa gambar PNG atau JPEG');
+      return;
+    }
+    if (ttdFile && ttdFile.size > 2 * 1024 * 1024) {
+      App.toast.error('Ukuran TTD maksimal 2 MB');
       return;
     }
 
@@ -354,14 +382,40 @@
       res = await App.apiCall('createTeacher', payload);
     }
 
-    saveBtn.disabled = false;
-    saveBtn.textContent = originalText;
-
     if (res.success) {
+      if (ttdFile) {
+        saveBtn.innerHTML = '<span class="loading"></span> Mengunggah TTD...';
+        try {
+          const dataUrl = await readFileAsDataUrl(ttdFile);
+          const uploadRes = await App.apiCall('uploadTeacherSignature', {
+            id_guru: existingGuru ? existingGuru.id_guru : res.data.id_guru,
+            filename: ttdFile.name,
+            mimeType: ttdFile.type,
+            base64: dataUrl
+          });
+          if (!uploadRes.success) {
+            App.toast.error('Data guru tersimpan, tetapi upload TTD gagal: ' + uploadRes.message +
+              '. Edit guru kembali untuk mengunggah TTD.');
+            modal.close();
+            loadTeachers();
+            return;
+          }
+        } catch (e) {
+          App.toast.error('Data guru tersimpan, tetapi upload TTD gagal: ' + e.message +
+            '. Edit guru kembali untuk mengunggah TTD.');
+          modal.close();
+          loadTeachers();
+          return;
+        }
+      }
+      saveBtn.disabled = false;
+      saveBtn.textContent = originalText;
       App.toast.success(existingGuru ? 'Guru diperbarui' : 'Guru ditambahkan');
       modal.close();
       loadTeachers();
     } else {
+      saveBtn.disabled = false;
+      saveBtn.textContent = originalText;
       App.toast.error(res.message);
     }
   }

@@ -813,6 +813,55 @@ INPUT NILAI PAGE — FINAL v3
   // ----------------------------------------------------------------
   // SAVE ALL (nilai + deskripsi) — TANPA reload penuh
   // ----------------------------------------------------------------
+  function createGradeSaveProgressId() {
+    return 'nilai-save-' + Date.now().toString(36) + '-' +
+      Math.random().toString(36).slice(2, 10);
+  }
+
+  function startGradeSaveProgressPolling(progressId, totalWork) {
+    let stopped = false;
+
+    async function poll() {
+      while (!stopped) {
+        try {
+          const res = await App.apiCall('getGradeSaveProgress', {
+            progress_id: progressId
+          });
+          if (stopped) return;
+          if (res.success && res.data && res.data.status !== 'pending') {
+            const current = Math.min(
+              Math.max(0, Number(res.data.current) || 0),
+              totalWork
+            );
+            ProgressModal.update(
+              current,
+              totalWork,
+              res.data.message || 'Menyimpan nilai...'
+            );
+            if (res.data.status === 'completed' || res.data.status === 'failed') return;
+          } else if (!res.success) {
+            ProgressModal._status.textContent =
+              'Progres backend tidak terbaca; menunggu hasil penyimpanan...';
+            console.warn('Gagal membaca progres simpan nilai:', res.message);
+          }
+        } catch (e) {
+          if (!stopped) {
+            ProgressModal._status.textContent =
+              'Progres backend tidak terbaca; menunggu hasil penyimpanan...';
+            console.warn('Gagal membaca progres simpan nilai:', e.message);
+          }
+        }
+
+        if (!stopped) {
+          await new Promise(function (resolve) { setTimeout(resolve, 400); });
+        }
+      }
+    }
+
+    poll();
+    return function () { stopped = true; };
+  }
+
   async function saveAll() {
     if (!currentPem || isFinal) return;
     const inputs = App.qsa('.nilai-input');
@@ -824,6 +873,8 @@ INPUT NILAI PAGE — FINAL v3
       if (val === '') { emptyCount++; }
       itemsNilai.push({ id_siswa: idSiswa, nilai: val });
     });
+    const dirtySiswaDesc = Object.keys(dirtyDeskripsi);
+    const totalWork = itemsNilai.length + dirtySiswaDesc.length;
 
     // Disable tombol
     const btn = document.getElementById('btn-save-nilai');
@@ -831,14 +882,24 @@ INPUT NILAI PAGE — FINAL v3
 
     // Show progress modal
     ProgressModal.show('💾 Menyimpan Nilai & Deskripsi');
-    ProgressModal.update(0, itemsNilai.length, 'Menyimpan nilai...');
+    ProgressModal.update(0, totalWork, 'Memulai penyimpanan...');
 
+    let stopGradeProgressPolling = function () {};
+    let savedDescCount = 0;
+    let failedDescCount = 0;
+    const failedDescriptions = {};
+    const savedDescriptionIds = {};
     try {
       // 1. Save nilai (bulk)
+      const progressId = createGradeSaveProgressId();
+      stopGradeProgressPolling = startGradeSaveProgressPolling(progressId, totalWork);
       const resNilai = await App.apiCall('saveGrade', {
         id_pembelajaran: currentPem.id_pembelajaran,
-        items: itemsNilai
+        items: itemsNilai,
+        progress_id: progressId
       });
+      stopGradeProgressPolling();
+      stopGradeProgressPolling = function () {};
       if (!resNilai.success) {
         ProgressModal._status.textContent = 'Gagal!';
         ProgressModal._detail.innerHTML = '<div class="error">✕ ' + App.escapeHtml(resNilai.message) + '</div>';
@@ -848,39 +909,43 @@ INPUT NILAI PAGE — FINAL v3
       }
 
       // 2. Save deskripsi (satu per satu dengan progress)
-      const dirtySiswaDesc = Object.keys(dirtyDeskripsi);
-      let savedDescCount = 0;
-      let failedDescCount = 0;
-
-      ProgressModal.update(itemsNilai.length, itemsNilai.length + dirtySiswaDesc.length, 'Menyimpan deskripsi...');
+      ProgressModal.update(
+        itemsNilai.length,
+        totalWork,
+        'Nilai tersimpan; melanjutkan penyimpanan deskripsi...'
+      );
 
       for (let i = 0; i < dirtySiswaDesc.length; i++) {
         const idSiswa = dirtySiswaDesc[i];
         const siswaData = gradeData.siswa.find(function (s) { return s.siswa.id_siswa === idSiswa; });
-        if (!siswaData || !siswaData.id_nilai) continue;
-
-        const deskripsi = sanitizeDescription(localDeskripsi[idSiswa]);
-        const nama = siswaData.siswa.nama_lengkap;
+        const nama = siswaData ? siswaData.siswa.nama_lengkap : idSiswa;
+        const current = itemsNilai.length + i + 1;
 
         try {
-          if (deskripsi !== '') {
-            await App.apiCall('saveDescription', {
-              id_nilai: siswaData.id_nilai,
-              deskripsi: deskripsi
-            });
-            savedDescCount++;
-            ProgressModal.update(
-              itemsNilai.length + i + 1,
-              itemsNilai.length + dirtySiswaDesc.length,
-              'Menyimpan deskripsi: ' + nama,
-              '<div class="success">✓ ' + App.escapeHtml(nama) + '</div>'
-            );
+          if (!siswaData || !siswaData.id_nilai) {
+            throw new Error('ID nilai tidak tersedia setelah penyimpanan nilai');
           }
+          const resDeskripsi = await App.apiCall('saveDescription', {
+            id_nilai: siswaData.id_nilai,
+            deskripsi: sanitizeDescription(localDeskripsi[idSiswa])
+          });
+          if (!resDeskripsi.success) {
+            throw new Error(resDeskripsi.message || 'Backend menolak penyimpanan deskripsi');
+          }
+          savedDescCount++;
+          savedDescriptionIds[idSiswa] = true;
+          ProgressModal.update(
+            current,
+            totalWork,
+            'Deskripsi tersimpan: ' + nama,
+            '<div class="success">✓ ' + App.escapeHtml(nama) + '</div>'
+          );
         } catch (e) {
           failedDescCount++;
+          failedDescriptions[idSiswa] = true;
           ProgressModal.update(
-            itemsNilai.length + i + 1,
-            itemsNilai.length + dirtySiswaDesc.length,
+            current,
+            totalWork,
             'Gagal: ' + nama,
             '<div class="error">✕ ' + App.escapeHtml(nama) + ': ' + App.escapeHtml(e.message) + '</div>'
           );
@@ -891,6 +956,7 @@ INPUT NILAI PAGE — FINAL v3
 
       // 3. Update memory lokal
       const d = resNilai.data || {};
+      const backendGradeErrors = Array.isArray(d.errors) ? d.errors : [];
       if (d.saved && Array.isArray(d.saved)) {
         d.saved.forEach(function (item) {
           const idx = gradeData.siswa.findIndex(function (s) {
@@ -899,39 +965,60 @@ INPUT NILAI PAGE — FINAL v3
           if (idx !== -1) {
             gradeData.siswa[idx].nilai = item.nilai;
             gradeData.siswa[idx].id_nilai = item.id_nilai;
-            if (localDeskripsi[item.id_siswa] !== undefined) {
+            if (savedDescriptionIds[item.id_siswa]) {
               gradeData.siswa[idx].deskripsi = localDeskripsi[item.id_siswa];
             }
           }
         });
       }
+      backendGradeErrors.forEach(function (error) {
+        const siswaData = gradeData.siswa.find(function (s) {
+          return s.siswa.id_siswa === error.id_siswa;
+        });
+        const nama = siswaData ? siswaData.siswa.nama_lengkap : (error.id_siswa || 'Siswa');
+        ProgressModal.update(
+          itemsNilai.length,
+          totalWork,
+          'Sebagian nilai gagal disimpan',
+          '<div class="error">✕ ' + App.escapeHtml(nama) + ': ' +
+            App.escapeHtml(error.reason) + '</div>'
+        );
+      });
 
       // Update counter "Sudah Dinilai"
       const siswaArr = gradeData.siswa || [];
       const dinilai = siswaArr.filter(function (s) { return String(s.nilai).trim() !== ''; }).length;
       document.getElementById('info-dinilai').textContent = dinilai + ' / ' + siswaArr.length;
 
-      // Reset dirty flags
-      dirtyDeskripsi = {};
+      // Pertahankan deskripsi yang gagal agar bisa diperbaiki dan dicoba lagi.
+      dirtyDeskripsi = failedDescriptions;
 
       // Tampilkan hasil
-      let msg = d.total_saved + ' nilai disimpan';
+      const savedGradeCount = Number(d.total_saved) || 0;
+      const failedGradeCount = Number(d.total_errors) || backendGradeErrors.length;
+      let msg = savedGradeCount + ' nilai disimpan';
       if (savedDescCount > 0) msg += ', ' + savedDescCount + ' deskripsi';
       if (emptyCount > 0) msg += ' (' + emptyCount + ' nilai kosong)';
       if (failedDescCount > 0) msg += ', ' + failedDescCount + ' deskripsi gagal';
+      if (failedGradeCount > 0) msg += ', ' + failedGradeCount + ' nilai gagal';
 
       ProgressModal.finish(
-        d.total_saved + savedDescCount,
-        failedDescCount,
-        itemsNilai.length + dirtySiswaDesc.length
+        savedGradeCount + savedDescCount,
+        failedGradeCount + failedDescCount,
+        totalWork
       );
       ProgressModal._detail.innerHTML += '<div class="info mt-2">' + App.escapeHtml(msg) + '</div>';
+      if (failedGradeCount + failedDescCount > 0) {
+        App.toast.warning('Penyimpanan selesai dengan ' +
+          (failedGradeCount + failedDescCount) + ' data gagal. Periksa rincian progres.');
+      }
 
     } catch (e) {
       ProgressModal._status.textContent = 'Gagal!';
       ProgressModal._detail.innerHTML = '<div class="error">✕ ' + App.escapeHtml(e.message) + '</div>';
       ProgressModal._footer.style.display = 'flex';
     } finally {
+      stopGradeProgressPolling();
       btn.disabled = false;
     }
   }

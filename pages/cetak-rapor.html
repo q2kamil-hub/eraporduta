@@ -40,6 +40,32 @@
     </div>
   </div>
 
+  <div class="card" id="card-wali-signature" style="display:none;">
+    <div class="card-header">
+      <h3>Tanda Tangan Wali Kelas</h3>
+    </div>
+    <div class="card-body">
+      <div class="form-row">
+        <div class="form-group">
+          <label class="form-label" for="cr-wali-signature-mode">Mode Tanda Tangan</label>
+          <select id="cr-wali-signature-mode" class="form-control">
+            <option value="basah">Basah (ruang tanda tangan kosong)</option>
+            <option value="scan">Scan TTD digital wali</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Status TTD</label>
+          <div id="cr-wali-signature-status" class="form-help">
+            Pilih kelas untuk memuat status tanda tangan.
+          </div>
+        </div>
+      </div>
+      <button class="btn btn-outline" id="btn-save-wali-signature" type="button" disabled>
+        Simpan Mode TTD Wali
+      </button>
+    </div>
+  </div>
+
   <!-- AKSI PENCETAKAN -->
   <div class="card" id="card-actions" style="display:none;">
     <div class="card-header">
@@ -98,7 +124,7 @@
 /* ==================================================================
 CETAK RAPOR PAGE
 - Admin: filter TA + semua kelas + edit setting + cetak
-- Wali kelas: kelasnya sendiri + lihat setting (read-only) + cetak
+- Wali kelas: kelasnya sendiri + atur TTD wali + cetak
 - Kepala sekolah: semua kelas + lihat setting (read-only) + cetak
 ================================================================== */
 (function () {
@@ -112,6 +138,8 @@ CETAK RAPOR PAGE
   let siswaList = [];
   let isAdmin = false;
   let isKepsek = false;
+  let canEditWaliSignature = false;
+  let currentWaliSignature = null;
   let isPdfGenerating = false;
 
   // ----------------------------------------------------------------
@@ -120,6 +148,9 @@ CETAK RAPOR PAGE
   window.initCetakRaporPage = async function () {
     isAdmin = App.session.hasRole('admin');
     isKepsek = App.session.hasRole('kepala_sekolah');
+    canEditWaliSignature = isAdmin || App.session.hasRole('wali_kelas');
+    document.getElementById('card-wali-signature').style.display =
+      canEditWaliSignature ? 'block' : 'none';
     document.getElementById('btn-open-report-settings').style.display =
       isAdmin ? 'inline-flex' : 'none';
     bindEvents();
@@ -131,6 +162,8 @@ CETAK RAPOR PAGE
     document.getElementById('cr-filter-ta').addEventListener('change', onTaChange);
     document.getElementById('cr-filter-kelas').addEventListener('change', onKelasChange);
     document.getElementById('cr-filter-siswa').addEventListener('change', onSiswaChange);
+    document.getElementById('cr-wali-signature-mode').addEventListener('change', updateWaliSignatureStatus);
+    document.getElementById('btn-save-wali-signature').addEventListener('click', saveWaliSignatureSetting);
     document.getElementById('btn-preview').addEventListener('click', doPreview);
     document.getElementById('btn-download-one').addEventListener('click', doDownloadOne);
     document.getElementById('btn-download-all').addEventListener('click', doDownloadAll);
@@ -224,7 +257,13 @@ CETAK RAPOR PAGE
     currentTA = allTA.find(function (t) { return t.id_tahun_ajaran === taSel.value; });
     document.getElementById('cr-filter-kelas').value = '';
     document.getElementById('cr-filter-siswa').value = '';
+    currentKelas = null;
+    currentWaliSignature = null;
     siswaList = [];
+    document.getElementById('cr-wali-signature-mode').disabled = true;
+    document.getElementById('btn-save-wali-signature').disabled = true;
+    document.getElementById('cr-wali-signature-status').textContent =
+      'Pilih kelas untuk memuat status tanda tangan.';
     updateActionButtons();
   }
 
@@ -233,14 +272,20 @@ CETAK RAPOR PAGE
     if (!idKelas) {
       currentKelas = null;
       siswaList = [];
+      currentWaliSignature = null;
       document.getElementById('cr-filter-siswa').innerHTML =
         '<option value="">— Pilih Kelas dulu —</option>';
       document.getElementById('card-actions').style.display = 'none';
+      document.getElementById('cr-wali-signature-mode').disabled = true;
+      document.getElementById('btn-save-wali-signature').disabled = true;
+      document.getElementById('cr-wali-signature-status').textContent =
+        'Pilih kelas untuk memuat status tanda tangan.';
       updateActionButtons();
       return;
     }
     currentKelas = allClasses.find(function (k) { return k.id_kelas === idKelas; });
     await loadSiswaList();
+    await loadWaliSignatureSetting();
   }
 
   async function loadSiswaList() {
@@ -268,6 +313,97 @@ CETAK RAPOR PAGE
 
     document.getElementById('card-actions').style.display = 'block';
     updateActionButtons();
+  }
+
+  async function loadWaliSignatureSetting() {
+    if (!canEditWaliSignature || !currentKelas || !currentTA) return;
+    const select = document.getElementById('cr-wali-signature-mode');
+    const saveButton = document.getElementById('btn-save-wali-signature');
+    const status = document.getElementById('cr-wali-signature-status');
+    currentWaliSignature = null;
+    select.disabled = true;
+    saveButton.disabled = true;
+    status.textContent = 'Memuat pengaturan tanda tangan...';
+
+    let res;
+    try {
+      res = await App.apiCall('getHomeroomSignatureSetting', {
+        id_kelas: currentKelas.id_kelas,
+        id_tahun_ajaran: currentTA.id_tahun_ajaran
+      });
+    } catch (e) {
+      status.textContent = 'Pengaturan TTD gagal dimuat.';
+      App.toast.error('Gagal memuat pengaturan TTD wali: ' + e.message);
+      return;
+    }
+    if (!res.success) {
+      status.textContent = 'Pengaturan TTD gagal dimuat.';
+      App.toast.error('Gagal memuat pengaturan TTD wali: ' + res.message);
+      return;
+    }
+
+    currentWaliSignature = res.data || {};
+    select.value = currentWaliSignature.signature_mode || 'basah';
+    select.disabled = false;
+    updateWaliSignatureStatus();
+  }
+
+  function updateWaliSignatureStatus() {
+    const status = document.getElementById('cr-wali-signature-status');
+    const saveButton = document.getElementById('btn-save-wali-signature');
+    const select = document.getElementById('cr-wali-signature-mode');
+    if (!currentWaliSignature) {
+      saveButton.disabled = true;
+      return;
+    }
+
+    const hasTtd = currentWaliSignature.has_ttd === true;
+    const waliName = currentWaliSignature.wali_name
+      ? ' Wali kelas: ' + currentWaliSignature.wali_name + '.'
+      : '';
+    status.textContent = hasTtd
+      ? 'TTD digital tersedia.' + waliName
+      : 'TTD digital belum diunggah di Master Guru.' + waliName +
+        ' Hubungi admin jika ingin menggunakan mode Scan.';
+    saveButton.disabled = select.value === 'scan' && !hasTtd;
+  }
+
+  async function saveWaliSignatureSetting() {
+    if (!currentKelas || !currentTA || !currentWaliSignature) return;
+    const button = document.getElementById('btn-save-wali-signature');
+    const mode = document.getElementById('cr-wali-signature-mode').value;
+    if (mode === 'scan' && currentWaliSignature.has_ttd !== true) {
+      App.toast.error('TTD digital wali belum tersedia di Master Guru');
+      return;
+    }
+
+    button.disabled = true;
+    const previousText = button.textContent;
+    button.textContent = 'Menyimpan...';
+    let res;
+    try {
+      res = await App.apiCall('updateHomeroomSignatureSetting', {
+        id_kelas: currentKelas.id_kelas,
+        id_tahun_ajaran: currentTA.id_tahun_ajaran,
+        signature_mode: mode
+      });
+    } catch (e) {
+      button.textContent = previousText;
+      App.toast.error('Gagal menyimpan mode TTD wali: ' + e.message);
+      updateWaliSignatureStatus();
+      return;
+    }
+    button.textContent = previousText;
+
+    if (!res.success) {
+      App.toast.error('Gagal menyimpan mode TTD wali: ' + res.message);
+      updateWaliSignatureStatus();
+      return;
+    }
+
+    currentWaliSignature.signature_mode = res.data.signature_mode;
+    App.toast.success('Mode TTD wali kelas berhasil disimpan');
+    updateWaliSignatureStatus();
   }
 
   function onSiswaChange() {
@@ -411,6 +547,29 @@ CETAK RAPOR PAGE
       html += '<p><b>' + App.escapeHtml(kenaikan) + '</b></p>';
     }
 
+    const kepala = data.kepala_sekolah || {};
+    const wali = data.wali_kelas || {};
+    const setting = data.setting || {};
+    const namaKepala = [kepala.gelar_depan, kepala.nama, kepala.gelar_belakang]
+      .filter(Boolean).join(' ');
+    const namaWali = [wali.gelar_depan, wali.nama, wali.gelar_belakang]
+      .filter(Boolean).join(' ');
+    const kepsekImage = setting.signature_mode === 'scan' && data.ttd_kepsek_preview
+      ? '<img src="' + App.escapeHtml(data.ttd_kepsek_preview) +
+        '" style="height:56px;max-width:120px;object-fit:contain;">'
+      : '<div style="height:56px;"></div>';
+    const waliImage = setting.wali_signature_mode === 'scan' && data.ttd_wali_preview
+      ? '<img src="' + App.escapeHtml(data.ttd_wali_preview) +
+        '" style="height:56px;max-width:120px;object-fit:contain;">'
+      : '<div style="height:56px;"></div>';
+    html += '<table style="width:100%;margin-top:24px;text-align:center;"><tr>' +
+      '<td style="width:50%;vertical-align:top;">Mengetahui,<br>Kepala Sekolah' +
+      kepsekImage + '<b><u>' + App.escapeHtml(namaKepala || '-') + '</u></b><br>NIP. ' +
+      App.escapeHtml(kepala.nip || '-') + '</td>' +
+      '<td style="width:50%;vertical-align:top;">' +
+      App.escapeHtml([setting.tempat, setting.tanggal].filter(Boolean).join(', ')) +
+      '<br>Wali Kelas' + waliImage + '<b><u>' + App.escapeHtml(namaWali || '-') +
+      '</u></b><br>NIP. ' + App.escapeHtml(wali.nip || '-') + '</td></tr></table>';
     html += '</div>';
     return html;
   }
