@@ -460,6 +460,7 @@
       group: 'Akademik',
       roles: ['admin','guru_mapel','wali_kelas'],
       items: [
+        { id: 'pemetaan-kelas-siswa', label: 'Pemetaan Kelas Siswa', icon: '👥', roles: ['admin'] },
         { id: 'mapping-teaching', label: 'Mapping Guru-Mapel', icon: '🔗', roles: ['admin'] },
         { id: 'mapping-wali', label: 'Mapping Wali Kelas', icon: '🔗', roles: ['admin'] },
         { id: 'mapping-pembina', label: 'Mapping Pembina Ekskul', icon: '🔗', roles: ['admin'] },
@@ -578,6 +579,7 @@
       'master-siswa': 'master-siswa.html',
       'master-kelas': 'master-kelas.html',
       'master-mapel': 'master-mapel.html',
+      'pemetaan-kelas-siswa': 'pemetaan-kelas-siswa.html',
       'mapping-teaching': 'mapping-teaching.html',
       'mapping-wali': 'mapping-wali.html',
       'mapping-pembina': 'mapping-pembina.html',
@@ -599,6 +601,8 @@
       'alumni': 'alumni.html',
       'backup': 'backup.html',
       'pengaturan-cetak': 'pengaturan-cetak.html',
+      'profil': 'profil.html',
+      'ganti-password': 'ganti-password.html',
       'audit': 'audit.html'
     };
 

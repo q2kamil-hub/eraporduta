@@ -1,0 +1,339 @@
+<!-- ============================================================ -->
+<!-- pages/pemetaan-kelas-siswa.html                               -->
+<!-- ============================================================ -->
+<div data-init="initPemetaanKelasSiswaPage">
+  <div class="page-header">
+    <div>
+      <h2>Pemetaan Kelas Siswa</h2>
+      <div class="subtitle">Atur penempatan siswa di kelas untuk setiap tahun ajaran</div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-body">
+      <div class="form-help mb-3" style="padding:10px; background:#e3f2fd; border-radius:4px;">
+        Penempatan di halaman ini hanya mengubah <b>riwayat kelas</b> untuk tahun ajaran terpilih.
+        Data <b>Kelas Masuk (Kelas Awal)</b> pada biodata siswa tidak berubah.
+        Perubahan kelas dalam tahun ajaran yang sama memperbarui penempatan tahun tersebut.
+      </div>
+
+      <div class="d-flex gap-2 flex-wrap align-center mb-3">
+        <select id="pemetaan-filter-ta" class="form-control" style="max-width:280px;">
+          <option value="">Memuat tahun ajaran...</option>
+        </select>
+        <input type="text" id="pemetaan-search" class="form-control"
+          placeholder="Cari nama, NIS, NISN, atau kelas..." style="max-width:320px;">
+        <select id="pemetaan-target-kelas" class="form-control" style="max-width:220px;">
+          <option value="">Pilih kelas tujuan</option>
+        </select>
+        <button class="btn btn-primary" id="btn-assign-class" disabled>
+          Terapkan ke Siswa Terpilih
+        </button>
+        <span class="text-sm text-muted flex-1" id="pemetaan-selected-count">0 siswa dipilih</span>
+      </div>
+
+      <div id="pemetaan-loading" class="text-center" style="padding:40px;">
+        <div class="loading loading-dark" style="width:24px;height:24px;border-width:2px;"></div>
+      </div>
+
+      <div id="pemetaan-table-wrap" class="table-wrapper" style="display:none;">
+        <table class="table">
+          <thead>
+            <tr>
+              <th style="width:45px;" class="text-center">
+                <input type="checkbox" id="pemetaan-select-visible" aria-label="Pilih semua siswa yang tampil">
+              </th>
+              <th style="width:50px;">No</th>
+              <th>Nama</th>
+              <th>NIS / NISN</th>
+              <th>Kelas pada Tahun Ajaran Ini</th>
+            </tr>
+          </thead>
+          <tbody id="pemetaan-tbody"></tbody>
+        </table>
+      </div>
+
+      <div id="pemetaan-empty" style="display:none;" class="table-empty">
+        Tidak ada siswa yang cocok dengan pencarian.
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  let allTA = [];
+  let allClasses = [];
+  let allStudents = [];
+  let selectedIds = new Set();
+  let currentTaId = '';
+  let searchText = '';
+
+  window.initPemetaanKelasSiswaPage = async function () {
+    if (!App.session.hasRole('admin')) {
+      document.getElementById('pemetaan-loading').style.display = 'none';
+      document.getElementById('pemetaan-empty').textContent =
+        'Halaman ini hanya dapat diakses Administrator.';
+      document.getElementById('pemetaan-empty').style.display = 'block';
+      App.toast.error('Halaman ini hanya dapat diakses Administrator.');
+      return;
+    }
+
+    document.getElementById('pemetaan-filter-ta')
+      .addEventListener('change', onTaChange);
+    document.getElementById('pemetaan-search')
+      .addEventListener('input', function (event) {
+        searchText = event.target.value.trim().toLowerCase();
+        renderTable();
+      });
+    document.getElementById('pemetaan-select-visible')
+      .addEventListener('change', toggleVisibleStudents);
+    document.getElementById('pemetaan-tbody')
+      .addEventListener('change', onStudentSelectionChange);
+    document.getElementById('pemetaan-target-kelas')
+      .addEventListener('change', updateAssignmentButton);
+    document.getElementById('btn-assign-class')
+      .addEventListener('click', assignSelectedStudents);
+
+    await loadReferences();
+  };
+
+  async function loadReferences() {
+    const [resTA, resKelas] = await Promise.all([
+      App.apiCall('getAcademicYears', {}),
+      App.apiCall('getClasses', { includeInactive: false })
+    ]);
+
+    if (!resTA.success) {
+      App.toast.error('Gagal memuat tahun ajaran: ' + resTA.message);
+      return;
+    }
+    if (!resKelas.success) {
+      App.toast.error('Gagal memuat kelas: ' + resKelas.message);
+      return;
+    }
+
+    allTA = resTA.data || [];
+    allClasses = resKelas.data || [];
+    populateTADropdown();
+    populateClassDropdown();
+
+    if (!currentTaId) {
+      document.getElementById('pemetaan-loading').style.display = 'none';
+      document.getElementById('pemetaan-empty').textContent =
+        'Belum ada tahun ajaran yang dapat dipilih.';
+      document.getElementById('pemetaan-empty').style.display = 'block';
+      App.toast.warning('Belum ada tahun ajaran yang dapat dipilih.');
+      return;
+    }
+    if (allClasses.length === 0) {
+      App.toast.warning('Belum ada kelas aktif untuk tujuan pemetaan.');
+    }
+    await loadMappings();
+  }
+
+  function populateTADropdown() {
+    const select = document.getElementById('pemetaan-filter-ta');
+    select.innerHTML = '';
+    const activeTA = allTA.find(function (ta) {
+      return String(ta.aktif).toUpperCase() === 'TRUE';
+    });
+
+    allTA.forEach(function (ta) {
+      const option = document.createElement('option');
+      option.value = ta.id_tahun_ajaran;
+      option.textContent = ta.tahun_ajaran + ' - ' + ta.semester +
+        (String(ta.aktif).toUpperCase() === 'TRUE' ? ' (Aktif)' : '');
+      select.appendChild(option);
+    });
+
+    const selectedTA = activeTA || allTA[0];
+    if (selectedTA) {
+      currentTaId = selectedTA.id_tahun_ajaran;
+      select.value = currentTaId;
+    }
+  }
+
+  function populateClassDropdown() {
+    const select = document.getElementById('pemetaan-target-kelas');
+    allClasses.forEach(function (kelas) {
+      const option = document.createElement('option');
+      option.value = kelas.id_kelas;
+      option.textContent = kelas.nama_kelas;
+      select.appendChild(option);
+    });
+  }
+
+  async function onTaChange(event) {
+    currentTaId = event.target.value;
+    selectedIds.clear();
+    await loadMappings();
+  }
+
+  async function loadMappings() {
+    const loading = document.getElementById('pemetaan-loading');
+    const tableWrap = document.getElementById('pemetaan-table-wrap');
+    const empty = document.getElementById('pemetaan-empty');
+    loading.style.display = 'block';
+    tableWrap.style.display = 'none';
+    empty.style.display = 'none';
+    allStudents = [];
+    document.getElementById('pemetaan-tbody').innerHTML = '';
+    document.getElementById('pemetaan-select-visible').checked = false;
+    document.getElementById('pemetaan-select-visible').indeterminate = false;
+    updateAssignmentButton();
+
+    const res = await App.apiCall('getStudentClassMappings', {
+      id_tahun_ajaran: currentTaId
+    });
+    loading.style.display = 'none';
+    if (!res.success) {
+      App.toast.error('Gagal memuat pemetaan kelas: ' + res.message);
+      updateAssignmentButton();
+      return;
+    }
+
+    allStudents = (res.data && res.data.students) || [];
+    renderTable();
+  }
+
+  function getVisibleStudents() {
+    if (!searchText) return allStudents;
+    return allStudents.filter(function (student) {
+      const text = [
+        student.nama_lengkap, student.nis, student.nisn, student.nama_kelas
+      ].join(' ').toLowerCase();
+      return text.indexOf(searchText) !== -1;
+    });
+  }
+
+  function renderTable() {
+    const tbody = document.getElementById('pemetaan-tbody');
+    const tableWrap = document.getElementById('pemetaan-table-wrap');
+    const empty = document.getElementById('pemetaan-empty');
+    const selectVisible = document.getElementById('pemetaan-select-visible');
+    const visibleStudents = getVisibleStudents();
+
+    if (visibleStudents.length === 0) {
+      tbody.innerHTML = '';
+      tableWrap.style.display = 'none';
+      empty.style.display = 'block';
+      selectVisible.checked = false;
+      selectVisible.indeterminate = false;
+      updateAssignmentButton();
+      return;
+    }
+
+    tbody.innerHTML = visibleStudents.map(function (student, index) {
+      const conflict = student.riwayat_count > 1;
+      const noClass = student.riwayat_count === 1 && !student.nama_kelas;
+      let classLabel;
+      if (conflict) {
+        classLabel = '<span class="badge badge-danger">Riwayat ganda (' +
+          student.riwayat_count + ')</span>';
+      } else if (student.riwayat_count === 0) {
+        classLabel = '<span class="badge badge-warning">Belum dipetakan</span>';
+      } else if (noClass) {
+        classLabel = '<span class="badge badge-danger">Kelas pada riwayat tidak ditemukan</span>';
+      } else {
+        classLabel = App.escapeHtml(student.nama_kelas) +
+          (student.riwayat_aktif ? '' :
+            ' <span class="badge badge-secondary">Nonaktif</span>');
+      }
+
+      return '<tr>' +
+        '<td class="text-center"><input type="checkbox" data-student-id="' +
+          App.escapeHtml(student.id_siswa) + '"' +
+          (conflict ? ' disabled title="Perbaiki riwayat ganda sebelum mengubah kelas"' : '') +
+          (selectedIds.has(student.id_siswa) ? ' checked' : '') + '></td>' +
+        '<td class="text-center">' + (index + 1) + '</td>' +
+        '<td><b>' + App.escapeHtml(student.nama_lengkap || '-') + '</b>' +
+          (conflict ? '<div class="text-xs text-danger">Periksa sheet riwayat_kelas</div>' : '') +
+        '</td>' +
+        '<td>' + App.escapeHtml(student.nis || '-') + ' / ' +
+          App.escapeHtml(student.nisn || '-') + '</td>' +
+        '<td>' + classLabel + '</td>' +
+      '</tr>';
+    }).join('');
+
+    tableWrap.style.display = 'block';
+    empty.style.display = 'none';
+    const selectable = visibleStudents.filter(function (student) {
+      return student.riwayat_count <= 1;
+    });
+    const selectedVisible = selectable.filter(function (student) {
+      return selectedIds.has(student.id_siswa);
+    }).length;
+    selectVisible.checked = selectable.length > 0 &&
+      selectedVisible === selectable.length;
+    selectVisible.indeterminate = selectedVisible > 0 &&
+      selectedVisible < selectable.length;
+    updateAssignmentButton();
+  }
+
+  function toggleVisibleStudents(event) {
+    getVisibleStudents().forEach(function (student) {
+      if (student.riwayat_count > 1) return;
+      if (event.target.checked) selectedIds.add(student.id_siswa);
+      else selectedIds.delete(student.id_siswa);
+    });
+    renderTable();
+  }
+
+  function onStudentSelectionChange(event) {
+    const input = event.target;
+    if (!input.matches('[data-student-id]')) return;
+    const idSiswa = input.getAttribute('data-student-id');
+    if (input.checked) selectedIds.add(idSiswa);
+    else selectedIds.delete(idSiswa);
+    renderTable();
+  }
+
+  function updateAssignmentButton() {
+    const button = document.getElementById('btn-assign-class');
+    document.getElementById('pemetaan-selected-count').textContent =
+      selectedIds.size + ' siswa dipilih';
+    button.disabled = selectedIds.size === 0 ||
+      !document.getElementById('pemetaan-target-kelas').value;
+  }
+
+  async function assignSelectedStudents() {
+    const idKelas = document.getElementById('pemetaan-target-kelas').value;
+    const ids = Array.from(selectedIds);
+    if (!currentTaId || !idKelas || ids.length === 0) return;
+
+    const button = document.getElementById('btn-assign-class');
+    const originalText = button.textContent;
+    button.disabled = true;
+    button.textContent = 'Menyimpan...';
+
+    try {
+      const res = await App.apiCall('assignStudentsToClass', {
+        id_tahun_ajaran: currentTaId,
+        id_kelas: idKelas,
+        id_siswa_list: ids
+      });
+      if (!res.success) {
+        App.toast.error('Gagal menyimpan pemetaan: ' + res.message);
+        return;
+      }
+
+      const result = res.data || {};
+      App.toast.success(
+        'Pemetaan selesai: ' + (result.created || 0) + ' dibuat, ' +
+        (result.updated || 0) + ' diperbarui, ' +
+        (result.unchanged || 0) + ' tidak berubah.'
+      );
+      selectedIds.clear();
+      await loadMappings();
+    } catch (error) {
+      App.toast.error('Gagal menyimpan pemetaan: ' + error.message);
+    } finally {
+      button.textContent = originalText;
+      updateAssignmentButton();
+    }
+  }
+})();
+</script>

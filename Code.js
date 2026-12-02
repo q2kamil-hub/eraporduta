@@ -1192,6 +1192,108 @@ function handleCheckSession(token) {
   }, 'Session valid');
 }
 
+function _getSafeGuruProfile(guru) {
+  const clean = _sanitizeRow(guru, 'guru');
+  return {
+    id_guru: String(clean.id_guru || ''),
+    nama: String(clean.nama || ''),
+    gelar_depan: String(clean.gelar_depan || ''),
+    gelar_belakang: String(clean.gelar_belakang || ''),
+    nip: String(clean.nip || ''),
+    niy: String(clean.niy || ''),
+    jenis_kepegawaian: String(clean.jenis_kepegawaian || ''),
+    email: String(clean.email || ''),
+    username: String(clean.username || ''),
+    aktif: String(clean.aktif || '').toUpperCase() === 'TRUE' ? 'TRUE' : 'FALSE'
+  };
+}
+
+function handleGetMyProfile(token) {
+  const session = requireAuth(token);
+  const ss = getMasterSS();
+  const found = findRowByField(ss, 'guru', 'id_guru', session.id_guru);
+  if (!found) return fail('Data akun tidak ditemukan');
+  return ok({
+    user: _getSafeGuruProfile(found.data),
+    roles: session.roles || []
+  }, 'Profil berhasil dimuat');
+}
+
+function handleUpdateMyCredentials(token, payload) {
+  const session = requireAuth(token);
+  const currentPassword = String(payload.current_password || '');
+  const newUsername = String(payload.new_username || '').trim();
+  const newPassword = String(payload.new_password || '');
+  const confirmPassword = String(payload.confirm_password || '');
+
+  if (!currentPassword) return fail('Password saat ini wajib diisi');
+  if (!newUsername) return fail('Username wajib diisi');
+  if (newUsername.length < 3 || newUsername.length > 64 || /\s/.test(newUsername)) {
+    return fail('Username harus 3-64 karakter dan tidak boleh mengandung spasi');
+  }
+  if (newPassword && newPassword.length < 8) {
+    return fail('Password baru minimal 8 karakter');
+  }
+  if (newPassword && newPassword !== confirmPassword) {
+    return fail('Konfirmasi password baru tidak cocok');
+  }
+  if (!newPassword && confirmPassword) {
+    return fail('Isi password baru terlebih dahulu sebelum mengonfirmasi');
+  }
+
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    const ss = getMasterSS();
+    const found = findRowByField(ss, 'guru', 'id_guru', session.id_guru);
+    if (!found) return fail('Data akun tidak ditemukan');
+
+    const guru = found.data;
+    if (String(guru.aktif).toUpperCase() === 'FALSE') {
+      return fail('Akun tidak aktif');
+    }
+
+    const storedPassword = String(guru.password || '');
+    if (storedPassword !== hashPassword(currentPassword)
+        && storedPassword !== currentPassword) {
+      return fail('Password saat ini salah');
+    }
+
+    const usernameChanged = newUsername !== String(guru.username || '');
+    if (newPassword
+        && (newPassword === currentPassword || hashPassword(newPassword) === storedPassword)) {
+      return fail('Password baru harus berbeda dari password saat ini');
+    }
+    if (!usernameChanged && !newPassword) {
+      return fail('Tidak ada perubahan username atau password');
+    }
+
+    if (usernameChanged) {
+      const duplicate = getSheetData(ss, 'guru').find(function (row) {
+        return String(row.id_guru) !== String(session.id_guru)
+          && String(row.username || '').toLowerCase() === newUsername.toLowerCase();
+      });
+      if (duplicate) return fail('Username sudah digunakan akun lain');
+    }
+
+    const updates = {};
+    if (usernameChanged) updates.username = newUsername;
+    if (newPassword) updates.password = hashPassword(newPassword);
+    else if (storedPassword === currentPassword) updates.password = hashPassword(currentPassword);
+    if (!updateRowByField(ss, 'guru', 'id_guru', session.id_guru, updates)) {
+      return fail('Gagal memperbarui data akun');
+    }
+
+    const updated = findRowByField(ss, 'guru', 'id_guru', session.id_guru);
+    return ok({
+      user: _getSafeGuruProfile(updated.data),
+      roles: session.roles || []
+    }, 'Perubahan akun berhasil disimpan');
+  } finally {
+    lock.releaseLock();
+  }
+}
+
 // ------------------------------------------------------
 // HANDLER: SEKOLAH
 // ------------------------------------------------------
@@ -2115,6 +2217,58 @@ function handleGetStudentDetail(token, payload) {
     });
 
   return ok(clean, 'OK');
+}
+
+function handleGetStudentClassMappings(token, payload) {
+  const session = requireAuth(token);
+  requireRole(session, 'admin');
+  payload = payload || {};
+  if (!payload.id_tahun_ajaran) return fail('id_tahun_ajaran wajib diisi');
+
+  const ss = getMasterSS();
+  const taFound = findRowByField(
+    ss, 'tahun_ajaran', 'id_tahun_ajaran', payload.id_tahun_ajaran);
+  if (!taFound) return fail('Tahun ajaran tidak ditemukan');
+
+  const kelasMap = {};
+  getSheetData(ss, 'kelas').forEach(function (k) {
+    kelasMap[k.id_kelas] = k.nama_kelas;
+  });
+
+  const riwayatBySiswa = {};
+  getSheetData(ss, 'riwayat_kelas').forEach(function (r) {
+    if (String(r.id_tahun_ajaran) !== String(payload.id_tahun_ajaran)) return;
+    if (!riwayatBySiswa[r.id_siswa]) riwayatBySiswa[r.id_siswa] = [];
+    riwayatBySiswa[r.id_siswa].push(r);
+  });
+
+  const students = getSheetData(ss, 'siswa')
+    .filter(function (s) {
+      return String(s.aktif).toUpperCase() === 'TRUE';
+    })
+    .map(function (s) {
+      const history = riwayatBySiswa[s.id_siswa] || [];
+      const mapping = history.length === 1 ? history[0] : null;
+      return {
+        id_siswa: s.id_siswa,
+        nis: String(s.nis || ''),
+        nisn: String(s.nisn || ''),
+        nama_lengkap: s.nama_lengkap || '',
+        status_siswa: s.status_siswa || '',
+        id_riwayat: mapping ? mapping.id_riwayat : '',
+        id_kelas: mapping ? mapping.id_kelas : '',
+        nama_kelas: mapping ? (kelasMap[mapping.id_kelas] || '') : '',
+        riwayat_count: history.length,
+        riwayat_aktif: mapping
+          ? String(mapping.aktif).toUpperCase() === 'TRUE'
+          : false
+      };
+    })
+    .sort(function (a, b) {
+      return String(a.nama_lengkap).localeCompare(String(b.nama_lengkap));
+    });
+
+  return ok({ students: students, total: students.length }, 'OK');
 }
 
 function handleCreateStudent(token, payload) {
@@ -4460,6 +4614,118 @@ function handleUpdateRiwayatKelas(token, payload) {
   updateRowByField(masterSS, 'riwayat_kelas', 'id_riwayat', payload.id_riwayat, updates);
   const fresh = findRowByField(masterSS, 'riwayat_kelas', 'id_riwayat', payload.id_riwayat).data;
   return ok(fresh, 'Riwayat kelas diperbarui');
+}
+
+function handleAssignStudentsToClass(token, payload) {
+  const session = requireAuth(token);
+  requireRole(session, 'admin');
+  payload = payload || {};
+
+  const idTa = String(payload.id_tahun_ajaran || '');
+  const idKelas = String(payload.id_kelas || '');
+  const requestedIds = Array.isArray(payload.id_siswa_list)
+    ? payload.id_siswa_list.map(function (id) { return String(id || ''); })
+    : [];
+  const idSiswaList = requestedIds.filter(function (id, index) {
+    return id && requestedIds.indexOf(id) === index;
+  });
+
+  if (!idTa) return fail('id_tahun_ajaran wajib diisi');
+  if (!idKelas) return fail('id_kelas wajib diisi');
+  if (idSiswaList.length === 0) return fail('Pilih minimal satu siswa');
+
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(10000)) {
+    return fail('Sistem sedang sibuk. Coba lagi dalam beberapa detik.');
+  }
+
+  try {
+    const ss = getMasterSS();
+    if (!findRowByField(ss, 'tahun_ajaran', 'id_tahun_ajaran', idTa)) {
+      return fail('Tahun ajaran tidak ditemukan');
+    }
+
+    const kelasFound = findRowByField(ss, 'kelas', 'id_kelas', idKelas);
+    if (!kelasFound) return fail('Kelas tidak ditemukan');
+    if (String(kelasFound.data.aktif).toUpperCase() !== 'TRUE') {
+      return fail('Kelas tujuan tidak aktif');
+    }
+
+    const students = getSheetData(ss, 'siswa');
+    const studentMap = {};
+    students.forEach(function (s) { studentMap[String(s.id_siswa)] = s; });
+
+    const allRiwayat = getSheetData(ss, 'riwayat_kelas');
+    const plans = [];
+    for (let i = 0; i < idSiswaList.length; i++) {
+      const idSiswa = idSiswaList[i];
+      const student = studentMap[idSiswa];
+      if (!student || String(student.aktif).toUpperCase() !== 'TRUE') {
+        return fail('Siswa tidak ditemukan atau tidak aktif: ' + idSiswa);
+      }
+
+      const history = allRiwayat.filter(function (r) {
+        return String(r.id_siswa) === idSiswa
+          && String(r.id_tahun_ajaran) === idTa;
+      });
+      if (history.length > 1) {
+        return fail('Riwayat kelas ganda untuk siswa ' +
+          (student.nama_lengkap || idSiswa) + ' pada tahun ajaran ini. Periksa data riwayat terlebih dahulu.');
+      }
+
+      plans.push({
+        id_siswa: idSiswa,
+        student: student,
+        history: history.length === 1 ? history[0] : null
+      });
+    }
+
+    let created = 0;
+    let updated = 0;
+    let unchanged = 0;
+    plans.forEach(function (plan) {
+      const existing = plan.history;
+      if (existing
+          && String(existing.id_kelas) === idKelas
+          && String(existing.aktif).toUpperCase() === 'TRUE') {
+        unchanged++;
+        return;
+      }
+
+      if (existing) {
+        const updates = {
+          id_kelas: idKelas,
+          aktif: 'TRUE'
+        };
+        if (!existing.status) {
+          updates.status = plan.student.status_siswa || 'Aktif';
+        }
+        updateRowByField(
+          ss, 'riwayat_kelas', 'id_riwayat', existing.id_riwayat, updates);
+        updated++;
+        return;
+      }
+
+      appendRow(ss, 'riwayat_kelas', {
+        id_riwayat: generateId('RIW'),
+        id_siswa: plan.id_siswa,
+        id_tahun_ajaran: idTa,
+        id_kelas: idKelas,
+        status: plan.student.status_siswa || 'Aktif',
+        aktif: 'TRUE'
+      });
+      created++;
+    });
+
+    return ok({
+      total: idSiswaList.length,
+      created: created,
+      updated: updated,
+      unchanged: unchanged
+    }, 'Pemetaan kelas siswa berhasil disimpan');
+  } finally {
+    lock.releaseLock();
+  }
 }
 
 // ------------------------------------------------------
@@ -6828,52 +7094,58 @@ function _removeSectionByHeading(body, headingText) {
 }
 
 function _insertImageAtPlaceholder(body, placeholderKey, imageUrl) {
-  try {
-    const url = String(imageUrl || '');
-    if (!/^https:\/\/(?:drive\.google\.com|lh3\.googleusercontent\.com)\//i.test(url)) {
-      Logger.log('Gagal insert image: URL TTD bukan URL Google Drive yang didukung');
-      return false;
-    }
-    const fileIdMatch = url.match(/(?:[?&]id=|\/d\/)([A-Za-z0-9_-]+)/i);
-    if (!fileIdMatch) {
-      Logger.log('Gagal insert image: ID file Google Drive tidak ditemukan');
-      return false;
-    }
-
-    const blob = DriveApp.getFileById(fileIdMatch[1]).getBlob();
-    const contentType = String(blob.getContentType() || '');
-    if (contentType.indexOf('image/') !== 0) {
-      Logger.log('Gagal insert image: file TTD bukan gambar');
-      return false;
-    }
-
-    const pattern = String(placeholderKey).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const match = body.findText(pattern);
-    if (!match) {
-      Logger.log('Placeholder TTD tidak ditemukan: ' + placeholderKey);
-      return false;
-    }
-
-    const parent = match.getElement().getParent();
-    let container;
-    if (parent.getType() === DocumentApp.ElementType.PARAGRAPH) {
-      container = parent.asParagraph();
-    } else if (parent.getType() === DocumentApp.ElementType.LIST_ITEM) {
-      container = parent.asListItem();
-    } else {
-      Logger.log('Gagal insert image: placeholder TTD berada pada elemen yang tidak didukung');
-      return false;
-    }
-
-    container.setText('');
-    const image = container.appendInlineImage(blob);
-    image.setWidth(120).setHeight(50);
-    Logger.log('Gambar TTD berhasil dimasukkan');
-    return true;
-  } catch (e) {
-    Logger.log('Gagal insert image: ' + e.message);
-    return false;
+  const url = String(imageUrl || '');
+  if (!/^https:\/\/(?:drive\.google\.com|lh3\.googleusercontent\.com)\//i.test(url)) {
+    throw new Error('URL TTD bukan URL Google Drive yang didukung');
   }
+
+  const pattern = String(placeholderKey).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const match = body.findText(pattern);
+  if (!match) throw new Error('Placeholder TTD tidak ditemukan: ' + placeholderKey);
+
+  const parent = match.getElement().getParent();
+  let container;
+  if (parent.getType() === DocumentApp.ElementType.PARAGRAPH) {
+    container = parent.asParagraph();
+  } else if (parent.getType() === DocumentApp.ElementType.LIST_ITEM) {
+    container = parent.asListItem();
+  } else {
+    throw new Error('Placeholder TTD berada pada elemen dokumen yang tidak didukung');
+  }
+
+  const fileIdMatch = url.match(/(?:[?&]id=|\/d\/)([A-Za-z0-9_-]+)/i);
+  if (!fileIdMatch) throw new Error('ID file Google Drive pada URL TTD tidak ditemukan');
+
+  let blob;
+  if (/^https:\/\/lh3\.googleusercontent\.com\//i.test(url)) {
+    const response = UrlFetchApp.fetch(url, { muteHttpExceptions: true });
+    const statusCode = response.getResponseCode();
+    if (statusCode < 200 || statusCode >= 300) {
+      throw new Error('Gagal mengambil gambar TTD dari URL (HTTP ' + statusCode + ')');
+    }
+    blob = response.getBlob();
+  } else {
+    blob = DriveApp.getFileById(fileIdMatch[1]).getBlob();
+  }
+
+  const contentType = String(blob.getContentType() || '');
+  if (contentType.indexOf('image/') !== 0) {
+    throw new Error('File TTD bukan gambar (Content-Type: ' + (contentType || 'tidak diketahui') + ')');
+  }
+
+  const textElement = match.getElement().asText();
+  textElement.deleteText(match.getStartOffset(), match.getEndOffsetInclusive());
+  const image = container.appendInlineImage(blob);
+  const sourceWidth = image.getWidth();
+  const sourceHeight = image.getHeight();
+  if (sourceWidth <= 0 || sourceHeight <= 0) {
+    throw new Error('Dimensi gambar TTD tidak valid');
+  }
+  const targetWidth = 120;
+  image.setWidth(targetWidth);
+  image.setHeight(Math.round(targetWidth * sourceHeight / sourceWidth));
+  Logger.log('Gambar TTD berhasil dimasukkan');
+  return true;
 }
 
 function _fillReportDoc(placeholders, options) {
@@ -6948,9 +7220,7 @@ function _fillReportDoc(placeholders, options) {
   Logger.log('TTD Kepsek image configured=' + !!options.ttdKepsekUrl +
     ', signature mode=' + (options.signatureMode || 'unknown'));
   if (options.ttdKepsekUrl) {
-    if (!_insertImageAtPlaceholder(body, '{{TTD_KEPSEK_IMG}}', options.ttdKepsekUrl)) {
-      _insertTtdBasahSpace('TTD_KEPSEK_IMG');
-    }
+    _insertImageAtPlaceholder(body, '{{TTD_KEPSEK_IMG}}', options.ttdKepsekUrl);
   } else if (!_insertTtdBasahSpace('TTD_KEPSEK_IMG')) {
     body.replaceText('\\{\\{TTD_KEPSEK_IMG\\}\\}', '');
   }
@@ -7909,6 +8179,8 @@ function doPost(e) {
       case 'login':          result = handleLogin(payload); break;
       case 'logout':         result = handleLogout(token); break;
       case 'checkSession':   result = handleCheckSession(token); break;
+      case 'getMyProfile':   result = handleGetMyProfile(token); break;
+      case 'updateMyCredentials': result = handleUpdateMyCredentials(token, payload); break;
 
       // ===== SEKOLAH =====
       case 'getSchool':              result = handleGetSchool(token); break;
@@ -7955,9 +8227,11 @@ function doPost(e) {
 
       // ===== SISWA =====
       case 'getStudents':          result = handleGetStudents(token, payload); break;
+      case 'getStudentClassMappings': result = handleGetStudentClassMappings(token, payload); break;
       case 'getStudentDetail':     result = handleGetStudentDetail(token, payload); break;
       case 'createStudent':        result = handleCreateStudent(token, payload); break;
       case 'updateStudent':        result = handleUpdateStudent(token, payload); break;
+      case 'assignStudentsToClass': result = handleAssignStudentsToClass(token, payload); break;
       case 'uploadStudentPhoto':   result = handleUploadStudentPhoto(token, payload); break;
       case 'updateStudentStatus':  result = handleUpdateStudentStatus(token, payload); break;
       case 'deleteStudent':        result = handleDeleteStudent(token, payload); break;

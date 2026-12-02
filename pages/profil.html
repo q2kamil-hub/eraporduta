@@ -1,0 +1,113 @@
+<div data-init="initProfilePage">
+  <div class="page-header">
+    <div>
+      <h2>Profil Saya</h2>
+      <div class="subtitle">Informasi akun dan data kepegawaian</div>
+    </div>
+    <div class="header-actions">
+      <a href="#/ganti-password" class="btn btn-primary">Ganti Username / Password</a>
+    </div>
+  </div>
+
+  <div id="profile-loading" class="card">
+    <div class="card-body text-center" style="padding:40px;">
+      <div class="loading loading-dark" style="width:24px;height:24px;border-width:2px;"></div>
+      <p class="text-muted mt-2">Memuat profil...</p>
+    </div>
+  </div>
+
+  <div id="profile-error" class="card" style="display:none;">
+    <div class="card-body">
+      <p class="text-danger" id="profile-error-message"></p>
+    </div>
+  </div>
+
+  <div id="profile-content" class="card" style="display:none;">
+    <div class="card-body">
+      <div style="display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:20px;">
+        <div>
+          <div class="form-label">Nama Lengkap</div>
+          <div id="profile-name" class="text-lg"></div>
+        </div>
+        <div>
+          <div class="form-label">Username</div>
+          <div id="profile-username"></div>
+        </div>
+        <div>
+          <div class="form-label">NIP</div>
+          <div id="profile-nip"></div>
+        </div>
+        <div>
+          <div class="form-label">NIY</div>
+          <div id="profile-niy"></div>
+        </div>
+        <div>
+          <div class="form-label">Jenis Kepegawaian</div>
+          <div id="profile-employment"></div>
+        </div>
+        <div>
+          <div class="form-label">Email</div>
+          <div id="profile-email"></div>
+        </div>
+        <div>
+          <div class="form-label">Peran Akses</div>
+          <div id="profile-roles"></div>
+        </div>
+        <div>
+          <div class="form-label">Status Akun</div>
+          <div id="profile-status"></div>
+        </div>
+      </div>
+      <div class="text-sm text-muted" style="margin-top:24px; padding-top:16px; border-top:1px solid var(--color-border);">
+        Data profil ini hanya dapat dilihat. Untuk memperbarui nama, gelar, NIP/NIY, email, atau data kepegawaian, hubungi administrator.
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  window.initProfilePage = async function () {
+    const loading = document.getElementById('profile-loading');
+    const content = document.getElementById('profile-content');
+    const error = document.getElementById('profile-error');
+    const errorMessage = document.getElementById('profile-error-message');
+    const res = await App.apiCall('getMyProfile', {});
+
+    loading.style.display = 'none';
+    if (!res.success) {
+      errorMessage.textContent = res.message || 'Profil gagal dimuat.';
+      error.style.display = 'block';
+      return;
+    }
+
+    const user = res.data.user || {};
+    const roles = res.data.roles || [];
+    const fullName = [user.gelar_depan, user.nama].filter(Boolean).join(' ')
+      + (user.gelar_belakang ? ', ' + user.gelar_belakang : '');
+    const roleLabels = {
+      admin: 'Administrator',
+      guru_mapel: 'Guru Mata Pelajaran',
+      wali_kelas: 'Wali Kelas',
+      pembina_ekskul: 'Pembina Ekstrakurikuler',
+      kepala_sekolah: 'Kepala Sekolah',
+      koordinator_kokurikuler: 'Koordinator Kokurikuler'
+    };
+
+    document.getElementById('profile-name').textContent = fullName || '-';
+    document.getElementById('profile-username').textContent = user.username || '-';
+    document.getElementById('profile-nip').textContent = user.nip || '-';
+    document.getElementById('profile-niy').textContent = user.niy || '-';
+    document.getElementById('profile-employment').textContent = user.jenis_kepegawaian || '-';
+    document.getElementById('profile-email').textContent = user.email || '-';
+    document.getElementById('profile-roles').textContent = roles
+      .map(function (role) { return roleLabels[role] || role; })
+      .join(', ') || '-';
+    document.getElementById('profile-status').textContent =
+      user.aktif === 'TRUE' ? 'Aktif' : 'Nonaktif';
+    content.style.display = 'block';
+  };
+})();
+</script>

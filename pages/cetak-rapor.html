@@ -5,7 +5,12 @@
   <div class="page-header">
     <div>
       <h2>Cetak Rapor</h2>
-      <div class="subtitle">Pengaturan, preview, dan cetak rapor per siswa atau massal per kelas</div>
+      <div class="subtitle">Preview dan cetak rapor per siswa atau massal per kelas</div>
+    </div>
+    <div class="header-actions">
+      <a href="#/pengaturan-cetak" class="btn btn-outline" id="btn-open-report-settings" style="display:none;">
+        ⚙️ Pengaturan Cetak Rapor
+      </a>
     </div>
   </div>
 
@@ -31,62 +36,6 @@
             <option value="">— Pilih Siswa untuk Preview/Cetak 1 —</option>
           </select>
         </div>
-      </div>
-    </div>
-  </div>
-
-  <!-- PENGATURAN RAPOR (ADMIN ONLY) -->
-  <div class="card" id="card-setting" style="display:none;">
-    <div class="card-header">
-      <h3>Pengaturan Rapor <span class="text-sm text-muted">(Global untuk TA Ini)</span></h3>
-      <div class="card-actions" id="setting-actions" style="display:none;">
-        <button class="btn btn-primary btn-sm" id="btn-save-setting">
-          <span class="loading d-none" id="load-save-setting"></span>
-          💾 Simpan Pengaturan
-        </button>
-      </div>
-    </div>
-    <div class="card-body">
-      <div class="form-row">
-        <div class="form-group">
-          <label class="form-label">Tempat</label>
-          <input type="text" id="set-tempat" class="form-control" placeholder="Mis: Talegong">
-        </div>
-        <div class="form-group">
-          <label class="form-label">Tanggal</label>
-          <input type="date" id="set-tanggal" class="form-control">
-        </div>
-      </div>
-      <div class="form-row-3">
-        <div class="form-group">
-          <label class="form-label">Mode TTD</label>
-          <select id="set-signature" class="form-control">
-            <option value="scan">Scan (Pakai TTD Digital)</option>
-            <option value="basah">Basah (Kosongkan Area TTD)</option>
-          </select>
-        </div>
-        <div class="form-group">
-          <label class="form-label">Tampilan</label>
-          <div style="display:flex; flex-direction:column; gap:6px; margin-top:4px;">
-            <label class="form-check" style="margin:0;">
-              <input type="checkbox" id="set-show-number">
-              <span class="text-sm">Tampilkan Nomor Rapor (NIS)</span>
-            </label>
-            <label class="form-check" style="margin:0;">
-              <input type="checkbox" id="set-show-photo">
-              <span class="text-sm">Tampilkan Foto Siswa</span>
-            </label>
-          </div>
-        </div>
-        <div class="form-group">
-          <label class="form-label">Info</label>
-          <div id="setting-status" class="mt-2">
-            <span class="badge badge-secondary">Belum dimuat</span>
-          </div>
-        </div>
-      </div>
-      <div class="form-help mt-2" style="padding:8px; background:#fff3e0; border-radius:4px;" id="setting-readonly-hint" style="display:none;">
-        ℹ️ Anda hanya dapat melihat pengaturan. Untuk mengubah, login sebagai Administrator.
       </div>
     </div>
   </div>
@@ -161,7 +110,6 @@ CETAK RAPOR PAGE
   let currentKelas = null;
   let currentSiswa = null;
   let siswaList = [];
-  let reportSetting = null;
   let isAdmin = false;
   let isKepsek = false;
   let isPdfGenerating = false;
@@ -172,6 +120,8 @@ CETAK RAPOR PAGE
   window.initCetakRaporPage = async function () {
     isAdmin = App.session.hasRole('admin');
     isKepsek = App.session.hasRole('kepala_sekolah');
+    document.getElementById('btn-open-report-settings').style.display =
+      isAdmin ? 'inline-flex' : 'none';
     bindEvents();
     await loadReferences();
     await initDefaultSelection();
@@ -181,7 +131,6 @@ CETAK RAPOR PAGE
     document.getElementById('cr-filter-ta').addEventListener('change', onTaChange);
     document.getElementById('cr-filter-kelas').addEventListener('change', onKelasChange);
     document.getElementById('cr-filter-siswa').addEventListener('change', onSiswaChange);
-    document.getElementById('btn-save-setting').addEventListener('click', saveSetting);
     document.getElementById('btn-preview').addEventListener('click', doPreview);
     document.getElementById('btn-download-one').addEventListener('click', doDownloadOne);
     document.getElementById('btn-download-all').addEventListener('click', doDownloadAll);
@@ -244,10 +193,8 @@ CETAK RAPOR PAGE
       if (taSel.value) {
         currentTA = allTA.find(function (t) { return t.id_tahun_ajaran === taSel.value; });
       }
-      await loadSetting();
     } else if (isKepsek) {
       currentTA = allTA.find(function (t) { return String(t.aktif).toUpperCase() === 'TRUE'; });
-      await loadSetting();
     } else {
       // Wali kelas
       const res = await App.apiCall('getMyHomeroomClass', {});
@@ -262,89 +209,10 @@ CETAK RAPOR PAGE
         });
         sel.value = res.data[0].id_kelas;
         currentTA = allTA.find(function (t) { return String(t.aktif).toUpperCase() === 'TRUE'; });
-        await loadSetting();
         onKelasChange();
       } else {
         document.getElementById('card-empty-state').style.display = 'block';
       }
-    }
-  }
-
-  // ----------------------------------------------------------------
-  // LOAD SETTING
-  // ----------------------------------------------------------------
-  async function loadSetting() {
-    if (!currentTA) return;
-    const res = await App.apiCall('getReportSetting', {
-      id_tahun_ajaran: currentTA.id_tahun_ajaran
-    });
-    if (res.success) {
-      reportSetting = res.data;
-      populateSettingForm();
-    } else {
-      App.toast.error('Gagal memuat setting: ' + res.message);
-    }
-  }
-
-  function populateSettingForm() {
-    if (!reportSetting) return;
-    document.getElementById('set-tempat').value = reportSetting.tempat || '';
-    document.getElementById('set-tanggal').value = reportSetting.tanggal || '';
-    document.getElementById('set-signature').value = reportSetting.signature_mode || 'scan';
-    document.getElementById('set-show-number').checked = reportSetting.show_number !== false;
-    document.getElementById('set-show-photo').checked = reportSetting.show_photo !== false;
-
-    // Tampilkan card setting
-    document.getElementById('card-setting').style.display = 'block';
-
-    // Role guard: admin bisa edit, yang lain read-only
-    const inputs = App.qsa('#card-setting input, #card-setting select');
-    const btnActions = document.getElementById('setting-actions');
-    const readonlyHint = document.getElementById('setting-readonly-hint');
-
-    if (isAdmin) {
-      inputs.forEach(function (el) { el.disabled = false; });
-      btnActions.style.display = 'flex';
-      readonlyHint.style.display = 'none';
-      document.getElementById('setting-status').innerHTML =
-        '<span class="badge badge-info">Mode Edit (Admin)</span>';
-    } else {
-      inputs.forEach(function (el) { el.disabled = true; });
-      btnActions.style.display = 'none';
-      readonlyHint.style.display = 'block';
-      document.getElementById('setting-status').innerHTML =
-        '<span class="badge badge-secondary">Read Only</span>';
-    }
-  }
-
-  // ----------------------------------------------------------------
-  // SAVE SETTING
-  // ----------------------------------------------------------------
-  async function saveSetting() {
-    if (!isAdmin || !currentTA) return;
-    const payload = {
-      id_tahun_ajaran: currentTA.id_tahun_ajaran,
-      tempat: document.getElementById('set-tempat').value.trim(),
-      tanggal: document.getElementById('set-tanggal').value,
-      signature_mode: document.getElementById('set-signature').value,
-      show_number: document.getElementById('set-show-number').checked,
-      show_photo: document.getElementById('set-show-photo').checked
-    };
-
-    const btn = document.getElementById('btn-save-setting');
-    const loader = document.getElementById('load-save-setting');
-    btn.disabled = true;
-    loader.classList.remove('d-none');
-
-    const res = await App.apiCall('updateReportSetting', payload);
-    btn.disabled = false;
-    loader.classList.add('d-none');
-
-    if (res.success) {
-      App.toast.success('Pengaturan rapor disimpan');
-      reportSetting = Object.assign({}, reportSetting, payload);
-    } else {
-      App.toast.error(res.message);
     }
   }
 
@@ -358,7 +226,6 @@ CETAK RAPOR PAGE
     document.getElementById('cr-filter-siswa').value = '';
     siswaList = [];
     updateActionButtons();
-    loadSetting();
   }
 
   async function onKelasChange() {
