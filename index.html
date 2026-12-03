@@ -136,6 +136,15 @@
         showLoginPage();
       }
 
+      try {
+        if (window.sessionStorage.getItem('erapor_session_expired') === '1') {
+          window.sessionStorage.removeItem('erapor_session_expired');
+          App.toast.warning('Sesi Anda telah berakhir. Silakan login kembali.');
+        }
+      } catch (e) {
+        console.warn('Tidak dapat membaca pemberitahuan sesi berakhir:', e.message);
+      }
+
       const loginForm = document.getElementById('login-form');
       const passwordInput = document.getElementById('login-password');
       const passwordToggle = document.getElementById('login-password-toggle');
@@ -165,7 +174,12 @@
         loader.classList.add('d-none');
 
         if (res.success) {
-          App.session.save(res.data.token, res.data.user, res.data.roles);
+          App.session.save(
+            res.data.token,
+            res.data.user,
+            res.data.roles,
+            res.data.expires_at
+          );
           App.toast.success('Login berhasil. Selamat datang, ' + res.data.user.nama);
           showAppShell();
         } else {

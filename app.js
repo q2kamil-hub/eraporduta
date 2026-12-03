@@ -20,6 +20,7 @@
   const CONFIG = {
     API_URL: 'https://script.google.com/macros/s/AKfycbwh-ZBhl1xcOZi2FHO2T_9rx_Cxok2tIB3bsl7fWetCGA-RNhkD6mPhCbln7HkukeSYew/exec',
     SESSION_KEY: 'erapor_token',
+    SESSION_EXPIRES_KEY: 'erapor_session_expires_at',
     USER_KEY: 'erapor_user',
     ROLES_KEY: 'erapor_roles',
     APP_NAME: 'E-Rapor SMPN 2 Talegong',
@@ -37,6 +38,8 @@
     activePage: null,
     navHandlers: {}
   };
+  let sessionExpiryTimer = null;
+  let sessionExpiryRedirecting = false;
 
   // ==================================================================
   // API CLIENT
@@ -57,7 +60,13 @@
       });
       const text = await res.text();
       try {
-        return JSON.parse(text);
+        const response = JSON.parse(text);
+        if (body.token && body.token === state.token &&
+            response && response.success === false &&
+            response.message === 'Token tidak valid atau sudah expired') {
+          redirectToLoginAfterSessionExpiry();
+        }
+        return response;
       } catch (e) {
         return { success: false, message: 'Response bukan JSON: ' + text.substring(0, 100) };
       }
@@ -70,16 +79,25 @@
   // SESSION MANAGER
   // ==================================================================
   const session = {
-    save: function (token, user, roles) {
+    save: function (token, user, roles, expiresAt) {
       state.token = token;
       state.user = user;
       state.roles = roles || [];
       localStorage.setItem(CONFIG.SESSION_KEY, token);
       localStorage.setItem(CONFIG.USER_KEY, JSON.stringify(user));
       localStorage.setItem(CONFIG.ROLES_KEY, JSON.stringify(roles || []));
+      const expiry = Number(expiresAt);
+      if (Number.isFinite(expiry) && expiry > 0) {
+        localStorage.setItem(CONFIG.SESSION_EXPIRES_KEY, String(expiry));
+        scheduleSessionExpiry(expiry);
+      } else {
+        localStorage.removeItem(CONFIG.SESSION_EXPIRES_KEY);
+      }
     },
     load: function () {
       state.token = localStorage.getItem(CONFIG.SESSION_KEY) || null;
+      const storedExpiry = localStorage.getItem(CONFIG.SESSION_EXPIRES_KEY);
+      const expiresAt = storedExpiry ? Number(storedExpiry) : 0;
       try {
         state.user = JSON.parse(localStorage.getItem(CONFIG.USER_KEY) || 'null');
         state.roles = JSON.parse(localStorage.getItem(CONFIG.ROLES_KEY) || '[]');
@@ -87,13 +105,26 @@
         state.user = null;
         state.roles = [];
       }
+      if (state.token && Number.isFinite(expiresAt) && expiresAt > 0) {
+        if (expiresAt <= Date.now()) {
+          markSessionExpiredNotice();
+          this.clear();
+          return false;
+        }
+        scheduleSessionExpiry(expiresAt);
+      }
       return !!state.token;
     },
     clear: function () {
+      if (sessionExpiryTimer !== null) {
+        window.clearTimeout(sessionExpiryTimer);
+        sessionExpiryTimer = null;
+      }
       state.token = null;
       state.user = null;
       state.roles = [];
       localStorage.removeItem(CONFIG.SESSION_KEY);
+      localStorage.removeItem(CONFIG.SESSION_EXPIRES_KEY);
       localStorage.removeItem(CONFIG.USER_KEY);
       localStorage.removeItem(CONFIG.ROLES_KEY);
     },
@@ -104,6 +135,38 @@
       return roleArr.some(function (r) { return state.roles.indexOf(r) !== -1; });
     }
   };
+
+  function markSessionExpiredNotice() {
+    try {
+      window.sessionStorage.setItem('erapor_session_expired', '1');
+    } catch (e) {
+      console.warn('Tidak dapat menyimpan pemberitahuan sesi berakhir:', e.message);
+    }
+  }
+
+  function redirectToLoginAfterSessionExpiry() {
+    if (!state.token || sessionExpiryRedirecting) return;
+    sessionExpiryRedirecting = true;
+    markSessionExpiredNotice();
+    session.clear();
+    window.location.replace('./');
+  }
+
+  function scheduleSessionExpiry(expiresAt) {
+    if (sessionExpiryTimer !== null) {
+      window.clearTimeout(sessionExpiryTimer);
+      sessionExpiryTimer = null;
+    }
+    const delay = Number(expiresAt) - Date.now();
+    if (!Number.isFinite(delay) || delay <= 0) {
+      redirectToLoginAfterSessionExpiry();
+      return;
+    }
+    sessionExpiryTimer = window.setTimeout(
+      redirectToLoginAfterSessionExpiry,
+      delay
+    );
+  }
 
   // ==================================================================
   // TOAST
@@ -769,6 +832,18 @@
   }
 
   async function initApp() {
+    const tokenAtStartup = state.token;
+    if (!tokenAtStartup) return;
+    const sessionRes = await apiCall('checkSession', {});
+    if (!state.token || state.token !== tokenAtStartup) return;
+    if (sessionRes.success && sessionRes.data && sessionRes.data.expires_at) {
+      const expiresAt = Number(sessionRes.data.expires_at);
+      if (Number.isFinite(expiresAt) && expiresAt > 0) {
+        localStorage.setItem(CONFIG.SESSION_EXPIRES_KEY, String(expiresAt));
+        scheduleSessionExpiry(expiresAt);
+      }
+    }
+
     // ===== CEK VERSION & MAINTENANCE =====
     await checkAppVersionAndMaintenance();
     // ===== AKHIR CEK =====
