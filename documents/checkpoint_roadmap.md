@@ -1447,7 +1447,7 @@ Status: Instrumentasi lanjutan lokal selesai; perlu deploy dan tes terarah
 ===== KONTEN CHECKPOINT #17 =====
 Checkpoint #17 — ZIP Rapor Kelas per Siswa
 Tanggal: 2026-12-03
-Status: Patch lokal selesai; perlu deploy dan verifikasi browser
+Status: Code.js telah dideploy; uji ZIP oleh pengguna berhasil
 
 1. Temuan
 - Uji nyata `generateReportPDF` untuk satu siswa berhasil dalam 22.467 ms dan menghasilkan PDF valid 107.817 byte.
@@ -1464,10 +1464,9 @@ Status: Patch lokal selesai; perlu deploy dan verifikasi browser
 3. Validasi
 - `node --check Code.js` dan pemeriksaan sintaks skrip inline `pages/cetak-rapor.html` lulus.
 - ZIP hasil helper dapat dibaca oleh Python `zipfile`; nama UTF-8, CRC, dan isi kedua PDF uji diverifikasi.
-- Belum diuji pada browser atau Apps Script setelah patch ini.
+- Pengguna mengonfirmasi `Code.js` telah dideploy dan perubahan ZIP telah diuji; hasilnya OK.
 
 4. Langkah Berikutnya
-1. Deploy `Code.js` dan `pages/cetak-rapor.html` secara bersamaan.
-2. Uji unduh ZIP kelas 7B dengan 23 siswa dan pastikan arsip berisi 23 PDF valid.
-3. Pastikan dokumen `TEMP_RAPOR_*` masuk ke Sampah, termasuk bila salah satu pembuatan PDF gagal.
+1. Pertimbangkan fitur lanjutkan/coba ulang unduhan jika proses panjang terputus.
+2. Pantau apakah dokumen `TEMP_RAPOR_*` dibersihkan dengan benar, terutama setelah kegagalan pembuatan PDF.
 ===== AKHIR KONTEN CHECKPOINT #17 =====
