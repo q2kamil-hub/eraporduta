@@ -231,6 +231,29 @@ https://script.google.com/macros/s/{DEPLOYMENT_ID}/exec
 ?action=copyPreviousYear
 ```
 
+Hanya berlaku dari semester Genap tahun ajaran sebelumnya ke semester Ganjil tahun ajaran berikutnya. Menyalin penugasan periode dan membuat riwayat siswa baru dengan kelas kosong untuk dipetakan ulang. Nilai dan kegiatan kokurikuler tidak disalin.
+
+### Request
+
+```json
+{
+  "sourceId": "TA001",
+  "targetId": "TA002"
+}
+```
+
+---
+
+## Salin Data Semester Sebelumnya
+
+### POST
+
+```text
+?action=copyPreviousSemester
+```
+
+Hanya berlaku dari semester Ganjil ke Genap pada tahun ajaran yang sama. Menyalin penugasan periode dan pemetaan kelas siswa yang sama. Nilai dan kegiatan kokurikuler tidak disalin.
+
 ### Request
 
 ```json

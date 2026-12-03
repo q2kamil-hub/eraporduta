@@ -1633,9 +1633,102 @@ function handleSetActiveSemester(token, payload) {
   return ok(_sanitizeRow(fresh, 'tahun_ajaran'), 'Semester aktif diubah');
 }
 
-function handleCopyPreviousYear(token, payload) {
-  const session = requireAuth(token);
-  requireRole(session, 'admin');
+function _academicYearParts(value) {
+  const match = String(value || '').trim().match(/^(\d{4})\s*\/\s*(\d{4})$/);
+  if (!match) return null;
+  const start = Number(match[1]);
+  const end = Number(match[2]);
+  if (end !== start + 1) return null;
+  return { start: start, end: end };
+}
+
+function _copyPeriodAssignments(ss, sourceId, target) {
+  const report = {};
+  _ensureMasterSheet('pembina_ekskul');
+  _ensureMasterSheet('koordinator_kokurikuler');
+  const definitions = [
+    {
+      sheet: 'pembelajaran',
+      idField: 'id_pembelajaran',
+      prefix: 'PEM',
+      keyFields: ['id_guru', 'id_mapel', 'id_kelas', 'aktif'],
+      shouldCopy: function (row) {
+        return String(row.aktif).toUpperCase() === 'TRUE';
+      }
+    },
+    {
+      sheet: 'wali_kelas',
+      idField: 'id_wali',
+      prefix: 'WAL',
+      keyFields: ['id_kelas'],
+      shouldCopy: function (row) {
+        return !row.tanggal_selesai || String(row.tanggal_selesai).trim() === '';
+      },
+      applyTarget: function (row) {
+        row.tanggal_mulai = target.tanggal_mulai || '';
+        row.tanggal_selesai = '';
+      }
+    },
+    {
+      sheet: 'pembina_ekskul',
+      idField: 'id_pembina',
+      prefix: 'PBE',
+      keyFields: ['id_guru', 'id_ekskul']
+    },
+    {
+      sheet: 'koordinator_kokurikuler',
+      idField: 'id_koordinator',
+      prefix: 'KOR',
+      keyFields: ['id_guru']
+    }
+  ];
+
+  definitions.forEach(function (definition) {
+    const rows = getSheetData(ss, definition.sheet);
+    const existingKeys = Object.create(null);
+    rows.forEach(function (row) {
+      if (String(row.id_tahun_ajaran) === String(target.id_tahun_ajaran)
+          && (!definition.shouldCopy || definition.shouldCopy(row))) {
+        const key = definition.keyFields.map(function (field) {
+          return String(row[field] || '');
+        }).join('|');
+        existingKeys[key] = true;
+      }
+    });
+
+    let copied = 0;
+    let skipped = 0;
+    const sourceKeys = Object.create(null);
+    rows.forEach(function (row) {
+      if (String(row.id_tahun_ajaran) !== String(sourceId)
+          || (definition.shouldCopy && !definition.shouldCopy(row))) return;
+      const key = definition.keyFields.map(function (field) {
+        return String(row[field] || '');
+      }).join('|');
+      if (existingKeys[key] || sourceKeys[key]) {
+        skipped++;
+        return;
+      }
+
+      const newRow = Object.assign({}, row, {
+        id_tahun_ajaran: target.id_tahun_ajaran
+      });
+      newRow[definition.idField] = generateId(definition.prefix);
+      if (definition.applyTarget) definition.applyTarget(newRow);
+      appendRow(ss, definition.sheet, newRow);
+      existingKeys[key] = true;
+      sourceKeys[key] = true;
+      copied++;
+    });
+    report[definition.sheet] = copied;
+    report[definition.sheet + '_skipped'] = skipped;
+  });
+
+  return report;
+}
+
+function _copyPreviousYear(payload) {
+  payload = payload || {};
 
   const sourceId = payload.sourceId;
   const targetId = payload.targetId;
@@ -1643,83 +1736,171 @@ function handleCopyPreviousYear(token, payload) {
   if (sourceId === targetId) return fail('sourceId dan targetId tidak boleh sama');
 
   const ss = getMasterSS();
-
   const taRows = getSheetData(ss, 'tahun_ajaran');
-  const src = taRows.find(function (r) { return r.id_tahun_ajaran === sourceId; });
-  const tgt = taRows.find(function (r) { return r.id_tahun_ajaran === targetId; });
-  if (!src) return fail('Tahun ajaran sumber tidak ditemukan');
-  if (!tgt) return fail('Tahun ajaran target tidak ditemukan');
+  const source = taRows.find(function (row) {
+    return String(row.id_tahun_ajaran) === String(sourceId);
+  });
+  const target = taRows.find(function (row) {
+    return String(row.id_tahun_ajaran) === String(targetId);
+  });
+  if (!source) return fail('Tahun ajaran sumber tidak ditemukan');
+  if (!target) return fail('Tahun ajaran target tidak ditemukan');
 
-  const report = {};
+  const sourceYear = _academicYearParts(source.tahun_ajaran);
+  const targetYear = _academicYearParts(target.tahun_ajaran);
+  if (source.semester !== 'Genap' || target.semester !== 'Ganjil'
+      || !sourceYear || !targetYear || targetYear.start !== sourceYear.end) {
+    return fail('Tarik Data Tahun Lalu hanya berlaku dari semester Genap tahun ajaran sebelumnya ke semester Ganjil tahun ajaran berikutnya');
+  }
 
-  const kokurikuler = getSheetData(ss, 'kokurikuler');
-  const kokurikulerCopied = [];
-  kokurikuler.forEach(function (k) {
-    if (String(k.aktif).toUpperCase() === 'TRUE') {
-      const newRow = Object.assign({}, k, { id_kokurikuler: generateId('KOK') });
-      appendRow(ss, 'kokurikuler', newRow);
-      kokurikulerCopied.push(newRow.id_kokurikuler);
+  const report = _copyPeriodAssignments(ss, sourceId, target);
+  const students = getSheetData(ss, 'siswa').filter(function (row) {
+    return String(row.aktif).toUpperCase() === 'TRUE'
+      && String(row.status_siswa) === 'Aktif';
+  });
+  const histories = getSheetData(ss, 'riwayat_kelas');
+  const targetStudentIds = Object.create(null);
+  histories.forEach(function (row) {
+    if (String(row.id_tahun_ajaran) === String(targetId)) {
+      targetStudentIds[String(row.id_siswa)] = true;
     }
   });
-  report.kokurikuler = kokurikulerCopied.length;
 
-  const pembelajaran = getSheetData(ss, 'pembelajaran');
-  const pembelajaranCopied = [];
-  pembelajaran.forEach(function (p) {
-    if (p.id_tahun_ajaran === sourceId
-        && String(p.aktif).toUpperCase() === 'TRUE') {
-      const newRow = Object.assign({}, p, {
-        id_pembelajaran: generateId('PEM'),
-        id_tahun_ajaran: targetId
-      });
-      appendRow(ss, 'pembelajaran', newRow);
-      pembelajaranCopied.push(newRow.id_pembelajaran);
+  let copied = 0;
+  let skipped = 0;
+  students.forEach(function (student) {
+    const idSiswa = String(student.id_siswa);
+    if (targetStudentIds[idSiswa]) {
+      skipped++;
+      return;
     }
-  });
-  report.pembelajaran = pembelajaranCopied.length;
-
-  const wali = getSheetData(ss, 'wali_kelas');
-  const waliCopied = [];
-  wali.forEach(function (w) {
-    if (w.id_tahun_ajaran === sourceId) {
-      const newRow = Object.assign({}, w, {
-        id_wali: generateId('WAL'),
-        id_tahun_ajaran: targetId,
-        tanggal_mulai: tgt.tanggal_mulai || '',
-        tanggal_selesai: tgt.tanggal_selesai || ''
-      });
-      appendRow(ss, 'wali_kelas', newRow);
-      waliCopied.push(newRow.id_wali);
-    }
-  });
-  report.wali_kelas = waliCopied.length;
-
-  const siswa = getSheetData(ss, 'siswa');
-  const siswaAktif = siswa.filter(function (s) {
-    return String(s.aktif).toUpperCase() === 'TRUE'
-      && String(s.status_siswa) === 'Aktif';
-  });
-  const riwayatCopied = [];
-  siswaAktif.forEach(function (s) {
-    const existingRiwayat = getSheetData(ss, 'riwayat_kelas').find(function (r) {
-      return r.id_siswa === s.id_siswa && r.id_tahun_ajaran === targetId;
+    appendRow(ss, 'riwayat_kelas', {
+      id_riwayat: generateId('RIW'),
+      id_siswa: idSiswa,
+      id_tahun_ajaran: targetId,
+      id_kelas: '',
+      status: 'Aktif',
+      aktif: 'TRUE'
     });
-    if (!existingRiwayat) {
-      const newRow = {
-        id_riwayat: generateId('RIW'),
-        id_siswa: s.id_siswa,
-        id_tahun_ajaran: targetId,
-        id_kelas: '',
-        status: 'Aktif',
-        aktif: 'TRUE'
-      };
-      appendRow(ss, 'riwayat_kelas', newRow);
-      riwayatCopied.push(newRow.id_riwayat);
-    }
+    targetStudentIds[idSiswa] = true;
+    copied++;
   });
-  report.riwayat_kelas = riwayatCopied.length;
+  report.riwayat_kelas = copied;
+  report.riwayat_kelas_skipped = skipped;
+  return ok(report, 'Data tahun ajaran sebelumnya berhasil disiapkan; kelas siswa perlu dipetakan untuk tahun ajaran baru');
+}
 
-  return ok(report, 'Data tahun sebelumnya berhasil disalin');
+function handleCopyPreviousYear(token, payload) {
+  const session = requireAuth(token);
+  requireRole(session, 'admin');
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(10000)) return fail('Sistem sedang sibuk. Coba lagi dalam beberapa detik.');
+  try {
+    return _copyPreviousYear(payload);
+  } finally {
+    lock.releaseLock();
+  }
+}
+
+function handleCopyPreviousSemester(token, payload) {
+  const session = requireAuth(token);
+  requireRole(session, 'admin');
+  payload = payload || {};
+
+  const sourceId = payload.sourceId;
+  const targetId = payload.targetId;
+  if (!sourceId || !targetId) return fail('sourceId dan targetId wajib diisi');
+  if (sourceId === targetId) return fail('sourceId dan targetId tidak boleh sama');
+
+  const lock = LockService.getScriptLock();
+  if (!lock.tryLock(10000)) return fail('Sistem sedang sibuk. Coba lagi dalam beberapa detik.');
+  try {
+    const ss = getMasterSS();
+    const taRows = getSheetData(ss, 'tahun_ajaran');
+    const source = taRows.find(function (row) {
+      return String(row.id_tahun_ajaran) === String(sourceId);
+    });
+    const target = taRows.find(function (row) {
+      return String(row.id_tahun_ajaran) === String(targetId);
+    });
+    if (!source) return fail('Tahun ajaran sumber tidak ditemukan');
+    if (!target) return fail('Tahun ajaran target tidak ditemukan');
+    if (String(source.tahun_ajaran) !== String(target.tahun_ajaran)
+        || source.semester !== 'Ganjil' || target.semester !== 'Genap') {
+      return fail('Salin Data Semester Sebelumnya hanya berlaku dari semester Ganjil ke Genap pada tahun ajaran yang sama');
+    }
+
+    const students = getSheetData(ss, 'siswa');
+    const studentMap = {};
+    students.forEach(function (student) {
+      studentMap[String(student.id_siswa)] = student;
+    });
+    const allHistories = getSheetData(ss, 'riwayat_kelas');
+    const sourceHistories = allHistories.filter(function (row) {
+      const student = studentMap[String(row.id_siswa)];
+      return String(row.id_tahun_ajaran) === String(sourceId)
+        && String(row.aktif).toUpperCase() === 'TRUE'
+        && student
+        && String(student.aktif).toUpperCase() === 'TRUE'
+        && String(student.status_siswa) === 'Aktif';
+    });
+    const sourceByStudent = {};
+    for (let i = 0; i < sourceHistories.length; i++) {
+      const row = sourceHistories[i];
+      const idSiswa = String(row.id_siswa);
+      if (sourceByStudent[idSiswa]
+          && String(sourceByStudent[idSiswa].id_kelas) !== String(row.id_kelas)) {
+        return fail('Ada siswa dengan lebih dari satu kelas aktif pada semester sumber. Periksa riwayat kelas sebelum menyalin.');
+      }
+      sourceByStudent[idSiswa] = row;
+    }
+
+    const targetByStudent = {};
+    allHistories.forEach(function (row) {
+      if (String(row.id_tahun_ajaran) !== String(targetId)) return;
+      const idSiswa = String(row.id_siswa);
+      if (targetByStudent[idSiswa]) {
+        targetByStudent[idSiswa] = { duplicate: true };
+      } else {
+        targetByStudent[idSiswa] = row;
+      }
+    });
+
+    const studentIds = Object.keys(sourceByStudent);
+    for (let i = 0; i < studentIds.length; i++) {
+      const idSiswa = studentIds[i];
+      const targetHistory = targetByStudent[idSiswa];
+      if (targetHistory && (targetHistory.duplicate
+          || String(targetHistory.id_kelas) !== String(sourceByStudent[idSiswa].id_kelas))) {
+        return fail('Pemetaan siswa semester tujuan sudah ada dan berbeda/ganda. Periksa riwayat kelas sebelum menyalin.');
+      }
+    }
+
+    const report = _copyPeriodAssignments(ss, sourceId, target);
+    let copied = 0;
+    let skipped = 0;
+    studentIds.forEach(function (idSiswa) {
+      if (targetByStudent[idSiswa]) {
+        skipped++;
+        return;
+      }
+      const sourceHistory = sourceByStudent[idSiswa];
+      appendRow(ss, 'riwayat_kelas', {
+        id_riwayat: generateId('RIW'),
+        id_siswa: idSiswa,
+        id_tahun_ajaran: targetId,
+        id_kelas: sourceHistory.id_kelas || '',
+        status: sourceHistory.status || 'Aktif',
+        aktif: 'TRUE'
+      });
+      copied++;
+    });
+    report.riwayat_kelas = copied;
+    report.riwayat_kelas_skipped = skipped;
+    return ok(report, 'Data semester sebelumnya berhasil disalin dengan pemetaan kelas yang sama; nilai tidak disalin');
+  } finally {
+    lock.releaseLock();
+  }
 }
 
 // ------------------------------------------------------
@@ -7517,6 +7698,7 @@ function _getReportTemplateId() {
 }
 
 const REPORT_EMPTY_TABLE_ROW_MARKER = '__RAPOR_EMPTY_TABLE_ROW__';
+const REPORT_EMPTY_EKSKUL_ROW_MARKER = '__RAPOR_EMPTY_EKSKUL_ROW__';
 
 function _buildReportPlaceholders(idSiswa, idTa) {
   const data = _buildReportData(idSiswa, idTa);
@@ -7574,7 +7756,7 @@ function _buildReportPlaceholders(idSiswa, idTa) {
       ekskulRows['E' + i + '_NILAI'] = e.nilai || '-';
       ekskulRows['E' + i + '_DESK'] = e.deskripsi || '-';
     } else {
-      ekskulRows['E' + i + '_KEG'] = REPORT_EMPTY_TABLE_ROW_MARKER;
+      ekskulRows['E' + i + '_KEG'] = REPORT_EMPTY_EKSKUL_ROW_MARKER;
       ekskulRows['E' + i + '_NILAI'] = '';
       ekskulRows['E' + i + '_DESK'] = '';
     }
@@ -7631,19 +7813,26 @@ function _buildReportPlaceholders(idSiswa, idTa) {
   };
 }
 
-function _cleanupEmptyTableRows(body, marker) {
+function _cleanupEmptyTableRows(body, marker, keepOneEmptyRow) {
   for (let childIndex = body.getNumChildren() - 1; childIndex >= 0; childIndex--) {
     const child = body.getChild(childIndex);
     if (child.getType() !== DocumentApp.ElementType.TABLE) continue;
 
     const table = child.asTable();
+    let keptEmptyRow = false;
     for (let rowIndex = table.getNumRows() - 1; rowIndex >= 1; rowIndex--) {
       const row = table.getRow(rowIndex);
       let rowText = '';
       for (let cellIndex = 0; cellIndex < row.getNumCells(); cellIndex++) {
         rowText += String(row.getCell(cellIndex).getText() || '');
       }
-      if (rowText.indexOf(marker) !== -1) table.removeRow(rowIndex);
+      if (rowText.indexOf(marker) !== -1) {
+        if (keepOneEmptyRow && !keptEmptyRow) {
+          keptEmptyRow = true;
+        } else {
+          table.removeRow(rowIndex);
+        }
+      }
     }
   }
 }
@@ -7698,7 +7887,7 @@ function _signatureImageDataUri(fileId) {
     Utilities.base64Encode(blob.getBytes());
 }
 
-function _insertImageAtPlaceholder(body, placeholderKey, imageUrl) {
+function _insertImageAtPlaceholder(body, placeholderKey, imageUrl, signatureBlobCache) {
   const url = String(imageUrl || '');
   const fileId = _getSignatureFileId(url);
 
@@ -7716,7 +7905,12 @@ function _insertImageAtPlaceholder(body, placeholderKey, imageUrl) {
     throw new Error('Placeholder TTD berada pada elemen dokumen yang tidak didukung');
   }
 
-  const blob = DriveApp.getFileById(fileId).getBlob();
+  const blobCache = signatureBlobCache || Object.create(null);
+  let blob = blobCache[fileId];
+  if (!blob) {
+    blob = DriveApp.getFileById(fileId).getBlob();
+    blobCache[fileId] = blob;
+  }
 
   const contentType = String(blob.getContentType() || '');
   if (contentType.indexOf('image/') !== 0) {
@@ -7739,6 +7933,8 @@ function _insertImageAtPlaceholder(body, placeholderKey, imageUrl) {
 }
 
 function _fillReportDoc(placeholders, options) {
+  options = options || {};
+  const signatureBlobCache = options.signatureBlobCache || Object.create(null);
   const templateId = _getReportTemplateId();
   const templateFile = DriveApp.getFileById(templateId);
   const folderId = PropertiesService.getScriptProperties()
@@ -7747,122 +7943,411 @@ function _fillReportDoc(placeholders, options) {
 
   const copy = templateFile.makeCopy(
     'TEMP_RAPOR_' + Utilities.getUuid(), folder);
-  const doc = DocumentApp.openById(copy.getId());
-  const body = doc.getBody();
+  let doc;
+  try {
+    doc = DocumentApp.openById(copy.getId());
+    const body = doc.getBody();
 
-  Object.keys(placeholders).forEach(function (key) {
-    const val = placeholders[key];
-    if (val === undefined || val === null) return;
-    const pattern = '\\{\\{' + key + '\\}\\}';
-    try {
-      body.replaceText(pattern, String(val));
-    } catch (e) {
-      Logger.log('Warning: gagal replace ' + key + ': ' + e.message);
+    Object.keys(placeholders).forEach(function (key) {
+      const val = placeholders[key];
+      if (val === undefined || val === null) return;
+      const pattern = '\\{\\{' + key + '\\}\\}';
+      try {
+        body.replaceText(pattern, String(val));
+      } catch (e) {
+        Logger.log('Warning: gagal replace ' + key + ': ' + e.message);
+      }
+    });
+
+    const replaceHeaderPlaceholders = function (tab) {
+      const header = tab.asDocumentTab().getHeader();
+      if (header) {
+        Object.keys(placeholders).forEach(function (key) {
+          const val = placeholders[key];
+          if (val === undefined || val === null) return;
+          const pattern = '\\{\\{' + key + '\\}\\}';
+          try {
+            header.replaceText(pattern, String(val));
+          } catch (e) {
+            Logger.log('Warning: gagal replace header ' + key + ': ' + e.message);
+          }
+        });
+      }
+
+      tab.getChildTabs().forEach(replaceHeaderPlaceholders);
+    };
+    doc.getTabs().forEach(replaceHeaderPlaceholders);
+
+    function _insertTtdBasahSpace(placeholderKey, spacingAfterPt) {
+      const pattern = '\\{\\{' + placeholderKey + '\\}\\}';
+      const match = body.findText(pattern);
+      if (!match) {
+        Logger.log('Warning: placeholder TTD tidak ditemukan: ' + placeholderKey);
+        return false;
+      }
+
+      const parent = match.getElement().getParent();
+      let container;
+      if (parent.getType() === DocumentApp.ElementType.PARAGRAPH) {
+        container = parent.asParagraph();
+      } else if (parent.getType() === DocumentApp.ElementType.LIST_ITEM) {
+        container = parent.asListItem();
+      } else {
+        Logger.log('Warning: elemen TTD tidak mendukung ruang tanda tangan: ' + placeholderKey);
+        return false;
+      }
+
+      const textElement = match.getElement().asText();
+      const startOffset = match.getStartOffset();
+      const endOffset = match.getEndOffsetInclusive();
+      textElement.deleteText(startOffset, endOffset);
+      textElement.insertText(
+        Math.min(startOffset, textElement.getText().length),
+        '\u00A0'
+      );
+      container.setLineSpacing(1.0);
+      container.setSpacingBefore(0);
+      container.setSpacingAfter(spacingAfterPt);
+      Logger.log('TTD basah space inserted: ' + placeholderKey);
+      return true;
     }
-  });
 
-  const replaceHeaderPlaceholders = function (tab) {
-    const header = tab.asDocumentTab().getHeader();
-    if (header) {
-      Object.keys(placeholders).forEach(function (key) {
-        const val = placeholders[key];
-        if (val === undefined || val === null) return;
-        const pattern = '\\{\\{' + key + '\\}\\}';
-        try {
-          header.replaceText(pattern, String(val));
-        } catch (e) {
-          Logger.log('Warning: gagal replace header ' + key + ': ' + e.message);
-        }
-      });
+    Logger.log('TTD Kepsek image configured=' + !!options.ttdKepsekUrl +
+      ', signature mode=' + (options.signatureMode || 'unknown'));
+    if (options.ttdKepsekUrl) {
+      _insertImageAtPlaceholder(
+        body, '{{TTD_KEPSEK_IMG}}', options.ttdKepsekUrl, signatureBlobCache);
+    } else if (!_insertTtdBasahSpace('TTD_KEPSEK_IMG', 72)) {
+      body.replaceText('\\{\\{TTD_KEPSEK_IMG\\}\\}', '');
     }
 
-    tab.getChildTabs().forEach(replaceHeaderPlaceholders);
-  };
-  doc.getTabs().forEach(replaceHeaderPlaceholders);
-
-  function _insertTtdBasahSpace(placeholderKey, spacingAfterPt) {
-    const pattern = '\\{\\{' + placeholderKey + '\\}\\}';
-    const match = body.findText(pattern);
-    if (!match) {
-      Logger.log('Warning: placeholder TTD tidak ditemukan: ' + placeholderKey);
-      return false;
-    }
-
-    const parent = match.getElement().getParent();
-    let container;
-    if (parent.getType() === DocumentApp.ElementType.PARAGRAPH) {
-      container = parent.asParagraph();
-    } else if (parent.getType() === DocumentApp.ElementType.LIST_ITEM) {
-      container = parent.asListItem();
+    if (options.ttdWaliUrl) {
+      _insertImageAtPlaceholder(
+        body, '{{TTD_WALI_IMG}}', options.ttdWaliUrl, signatureBlobCache);
     } else {
-      Logger.log('Warning: elemen TTD tidak mendukung ruang tanda tangan: ' + placeholderKey);
-      return false;
+      if (!_insertTtdBasahSpace('TTD_WALI_IMG', 82)) {
+        body.replaceText('\\{\\{TTD_WALI_IMG\\}\\}', '');
+      }
     }
 
-    const textElement = match.getElement().asText();
-    const startOffset = match.getStartOffset();
-    const endOffset = match.getEndOffsetInclusive();
-    textElement.deleteText(startOffset, endOffset);
-    textElement.insertText(
-      Math.min(startOffset, textElement.getText().length),
-      '\u00A0'
+    _cleanupEmptyTableRows(body, REPORT_EMPTY_TABLE_ROW_MARKER);
+    _cleanupEmptyTableRows(
+      body,
+      REPORT_EMPTY_EKSKUL_ROW_MARKER,
+      !!options.keepEmptyEkstrakurikulerRow
     );
-    container.setLineSpacing(1.0);
-    container.setSpacingBefore(0);
-    container.setSpacingAfter(spacingAfterPt);
-    Logger.log('TTD basah space inserted: ' + placeholderKey);
-    return true;
-  }
+    body.replaceText(REPORT_EMPTY_TABLE_ROW_MARKER, '');
+    body.replaceText(REPORT_EMPTY_EKSKUL_ROW_MARKER, '');
 
-  Logger.log('TTD Kepsek image configured=' + !!options.ttdKepsekUrl +
-    ', signature mode=' + (options.signatureMode || 'unknown'));
-  if (options.ttdKepsekUrl) {
-    _insertImageAtPlaceholder(body, '{{TTD_KEPSEK_IMG}}', options.ttdKepsekUrl);
-  } else if (!_insertTtdBasahSpace('TTD_KEPSEK_IMG', 72)) {
-    body.replaceText('\\{\\{TTD_KEPSEK_IMG\\}\\}', '');
-  }
-
-  if (options.ttdWaliUrl) {
-    _insertImageAtPlaceholder(body, '{{TTD_WALI_IMG}}', options.ttdWaliUrl);
-  } else {
-    if (!_insertTtdBasahSpace('TTD_WALI_IMG', 82)) {
-      body.replaceText('\\{\\{TTD_WALI_IMG\\}\\}', '');
+    if (!options.isGenap) {
+      _removeSectionByHeading(body, 'F. Keputusan Kenaikan Kelas');
     }
+
+    doc.saveAndClose();
+    return { doc: doc, file: copy };
+  } catch (e) {
+    if (doc) {
+      try {
+        doc.saveAndClose();
+      } catch (closeError) {
+        Logger.log('Gagal menutup dokumen rapor sementara: ' + closeError.message);
+      }
+    }
+    try {
+      copy.setTrashed(true);
+    } catch (cleanupError) {
+      Logger.log('Gagal menghapus dokumen rapor sementara: ' + cleanupError.message);
+      throw new Error(
+        (e.message || String(e)) +
+        '; gagal memindahkan dokumen sementara ke Sampah: ' +
+        cleanupError.message
+      );
+    }
+    throw e;
   }
-
-  _cleanupEmptyTableRows(body, REPORT_EMPTY_TABLE_ROW_MARKER);
-  body.replaceText(REPORT_EMPTY_TABLE_ROW_MARKER, '');
-
-  if (!options.isGenap) {
-    _removeSectionByHeading(body, 'F. Keputusan Kenaikan Kelas');
-  }
-
-  doc.saveAndClose();
-  return { doc: doc, file: copy };
 }
 
 function _docToPdfBase64(doc, fileName) {
   const file = DriveApp.getFileById(doc.getId());
-  const pdfBlob = file.getAs('application/pdf')
-    .setName(fileName + '.pdf');
-  const base64 = Utilities.base64Encode(pdfBlob.getBytes());
+  let result;
+  let conversionError = null;
+  try {
+    const pdfBlob = file.getAs('application/pdf')
+      .setName(fileName + '.pdf');
+    const bytes = pdfBlob.getBytes();
+    result = {
+      base64: Utilities.base64Encode(bytes),
+      filename: fileName + '.pdf',
+      mimeType: 'application/pdf',
+      size: bytes.length
+    };
+  } catch (e) {
+    conversionError = e;
+  }
+
   try {
     file.setTrashed(true);
-  } catch (e) {
-    Logger.log('Gagal menghapus dokumen sementara: ' + e.message);
+  } catch (cleanupError) {
+    Logger.log('Gagal menghapus dokumen sementara: ' + cleanupError.message);
+    throw new Error(
+      (conversionError
+        ? (conversionError.message || String(conversionError)) + '; '
+        : 'PDF berhasil dibuat, tetapi ') +
+      'gagal memindahkan dokumen sementara ke Sampah: ' +
+      cleanupError.message
+    );
   }
-  return {
-    base64: base64,
-    filename: fileName + '.pdf',
-    mimeType: 'application/pdf',
-    size: pdfBlob.getBytes().length
+  if (conversionError) {
+    throw conversionError;
+  }
+  return result;
+}
+
+const REPORT_PDF_DOWNLOAD_TTL_SECONDS = 1800;
+const REPORT_PDF_DOWNLOAD_CHUNK_SIZE = 512 * 1024 - 2;
+const REPORT_PDF_DIAGNOSTIC_TTL_SECONDS = 21600;
+
+function _logReportPdfDiagnostic(
+  progressId, stage, event, requestStartedAt, stageStartedAt, details, extra
+) {
+  const record = {
+    progress_id: String(progressId || '-'),
+    stage: stage,
+    event: event,
+    elapsed_ms: Date.now() - requestStartedAt,
+    stage_ms: stageStartedAt ? Date.now() - stageStartedAt : 0
   };
+  if (details && event !== 'error') record.details = details;
+  Logger.log('[REPORT_PDF_DIAG] ' + JSON.stringify(record));
+
+  const diagnosticKey = _reportPdfDiagnosticKey(progressId);
+  if (!diagnosticKey) return;
+  const cachedRecord = {
+    progress_id: record.progress_id,
+    stage: record.stage,
+    event: record.event,
+    elapsed_ms: record.elapsed_ms,
+    stage_ms: record.stage_ms,
+    recorded_at: new Date().toISOString()
+  };
+  if (details && event !== 'error') {
+    cachedRecord.details = String(details).slice(0, 200);
+  }
+  if (extra && event !== 'error') {
+    if (extra.download_id) cachedRecord.download_id = String(extra.download_id);
+    if (extra.filename) cachedRecord.filename = String(extra.filename).slice(0, 120);
+    if (typeof extra.size === 'number') cachedRecord.size = extra.size;
+  }
+  try {
+    const cache = CacheService.getScriptCache();
+    const previousRaw = cache.get(diagnosticKey);
+    let history = [];
+    if (previousRaw) {
+      const previous = JSON.parse(previousRaw);
+      if (Array.isArray(previous.history)) {
+        history = previous.history;
+      } else if (previous.latest) {
+        history = [previous.latest];
+      } else {
+        history = [previous];
+      }
+    }
+    history.push(cachedRecord);
+    if (history.length > 80) history = history.slice(history.length - 80);
+    cache.put(
+      diagnosticKey,
+      JSON.stringify({ latest: cachedRecord, history: history }),
+      REPORT_PDF_DIAGNOSTIC_TTL_SECONDS
+    );
+  } catch (e) {
+    Logger.log('[REPORT_PDF_DIAG_CACHE_ERROR] ' + e.message);
+  }
+}
+
+function _reportPdfDownloadKey(downloadId) {
+  const id = String(downloadId || '');
+  if (!/^[A-Za-z0-9_-]{16,80}$/.test(id)) return '';
+  return 'REPORT_PDF_DOWNLOAD_' + id;
+}
+
+function _cleanupExpiredReportPdfDownloads(folder) {
+  const cutoff = Date.now() - REPORT_PDF_DOWNLOAD_TTL_SECONDS * 1000;
+  const files = folder.getFiles();
+  while (files.hasNext()) {
+    const file = files.next();
+    if (!/^TEMP_RAPOR_DOWNLOAD_[A-Za-z0-9_-]+\.pdf$/.test(file.getName())
+        || file.getDateCreated().getTime() >= cutoff) continue;
+    try {
+      file.setTrashed(true);
+    } catch (e) {
+      Logger.log('Gagal membersihkan PDF sementara: ' + e.message);
+    }
+  }
+}
+
+function _createReportPdfDownload(doc, fileName, ownerId, progressId, requestStartedAt) {
+  let stageStartedAt = Date.now();
+  _logReportPdfDiagnostic(
+    progressId, 'resolve_download_folder', 'start', requestStartedAt, stageStartedAt
+  );
+  const folderId = PropertiesService.getScriptProperties()
+    .getProperty(CONFIG.PROP_KEYS.FOLDER_ID);
+  const parent = folderId
+    ? DriveApp.getFolderById(folderId)
+    : DriveApp.getRootFolder();
+  const folder = _getOrCreateFolder('TEMP_RAPOR_DOWNLOADS', parent);
+  _logReportPdfDiagnostic(
+    progressId, 'resolve_download_folder', 'done', requestStartedAt, stageStartedAt
+  );
+
+  stageStartedAt = Date.now();
+  _logReportPdfDiagnostic(
+    progressId, 'cleanup_expired_downloads', 'start', requestStartedAt, stageStartedAt
+  );
+  _cleanupExpiredReportPdfDownloads(folder);
+  _logReportPdfDiagnostic(
+    progressId, 'cleanup_expired_downloads', 'done', requestStartedAt, stageStartedAt
+  );
+
+  const downloadId = Utilities.getUuid().replace(/-/g, '');
+  const tempFileName = 'TEMP_RAPOR_DOWNLOAD_' + downloadId + '.pdf';
+  stageStartedAt = Date.now();
+  _logReportPdfDiagnostic(
+    progressId, 'convert_google_doc_to_pdf', 'start', requestStartedAt, stageStartedAt
+  );
+  const sourceFile = DriveApp.getFileById(doc.getId());
+  const pdfBlob = sourceFile.getAs('application/pdf').setName(tempFileName);
+  _logReportPdfDiagnostic(
+    progressId, 'convert_google_doc_to_pdf', 'done', requestStartedAt, stageStartedAt
+  );
+
+  stageStartedAt = Date.now();
+  _logReportPdfDiagnostic(
+    progressId, 'create_pdf_drive_file', 'start', requestStartedAt, stageStartedAt
+  );
+  const pdfFile = folder.createFile(pdfBlob);
+  const size = pdfFile.getSize();
+  _logReportPdfDiagnostic(
+    progressId,
+    'create_pdf_drive_file',
+    'done',
+    requestStartedAt,
+    stageStartedAt,
+    'bytes=' + size
+  );
+
+  const key = _reportPdfDownloadKey(downloadId);
+  const metadata = {
+    file_id: pdfFile.getId(),
+    owner_id: String(ownerId || ''),
+    filename: fileName + '.pdf',
+    size: size
+  };
+
+  stageStartedAt = Date.now();
+  _logReportPdfDiagnostic(
+    progressId, 'cache_download_metadata', 'start', requestStartedAt, stageStartedAt
+  );
+  try {
+    CacheService.getScriptCache().put(
+      key, JSON.stringify(metadata), REPORT_PDF_DOWNLOAD_TTL_SECONDS
+    );
+  } catch (e) {
+    pdfFile.setTrashed(true);
+    throw e;
+  }
+  _logReportPdfDiagnostic(
+    progressId, 'cache_download_metadata', 'done', requestStartedAt, stageStartedAt
+  );
+
+  stageStartedAt = Date.now();
+  _logReportPdfDiagnostic(
+    progressId, 'trash_combined_google_doc', 'start', requestStartedAt, stageStartedAt
+  );
+  try {
+    sourceFile.setTrashed(true);
+  } catch (e) {
+    Logger.log('Gagal menghapus dokumen rapor gabungan sementara: ' + e.message);
+  }
+  _logReportPdfDiagnostic(
+    progressId, 'trash_combined_google_doc', 'done', requestStartedAt, stageStartedAt
+  );
+
+  return {
+    download_id: downloadId,
+    filename: metadata.filename,
+    mimeType: 'application/pdf',
+    size: size,
+    chunk_size: REPORT_PDF_DOWNLOAD_CHUNK_SIZE
+  };
+}
+
+function handleGetReportPdfChunk(token, payload) {
+  const session = requireAuth(token);
+  payload = payload || {};
+  const key = _reportPdfDownloadKey(payload.download_id);
+  if (!key) return fail('download_id tidak valid');
+
+  const cache = CacheService.getScriptCache();
+  const raw = cache.get(key);
+  if (!raw) return fail('File PDF sementara tidak ditemukan atau sudah kedaluwarsa');
+  const metadata = JSON.parse(raw);
+  if (String(metadata.owner_id) !== String(session.id_guru)) {
+    return fail('File PDF tidak boleh diakses oleh pengguna lain');
+  }
+
+  const offset = Number(payload.offset);
+  if (!isFinite(offset) || offset < 0 || Math.floor(offset) !== offset) {
+    return fail('Offset PDF tidak valid');
+  }
+  const file = DriveApp.getFileById(metadata.file_id);
+  const bytes = file.getBlob().getBytes();
+  if (bytes.length !== Number(metadata.size)) {
+    return fail('Ukuran file PDF berubah. Silakan buat ulang PDF gabungan.');
+  }
+  if (offset >= bytes.length) return fail('Offset PDF berada di luar ukuran file');
+
+  const nextOffset = Math.min(
+    offset + REPORT_PDF_DOWNLOAD_CHUNK_SIZE,
+    bytes.length
+  );
+  return ok({
+    offset: offset,
+    next_offset: nextOffset,
+    total_size: bytes.length,
+    chunk_base64: Utilities.base64Encode(bytes.slice(offset, nextOffset))
+  }, 'Potongan PDF siap');
+}
+
+function handleCompleteReportPdfDownload(token, payload) {
+  const session = requireAuth(token);
+  payload = payload || {};
+  const key = _reportPdfDownloadKey(payload.download_id);
+  if (!key) return fail('download_id tidak valid');
+
+  const cache = CacheService.getScriptCache();
+  const raw = cache.get(key);
+  if (!raw) return fail('File PDF sementara tidak ditemukan atau sudah kedaluwarsa');
+  const metadata = JSON.parse(raw);
+  if (String(metadata.owner_id) !== String(session.id_guru)) {
+    return fail('File PDF tidak boleh dihapus oleh pengguna lain');
+  }
+
+  DriveApp.getFileById(metadata.file_id).setTrashed(true);
+  cache.remove(key);
+  return ok({ removed: true }, 'File PDF sementara dibersihkan');
 }
 
 function _reportPdfProgressKey(progressId) {
   const id = String(progressId || '');
   if (!/^[A-Za-z0-9_-]{8,80}$/.test(id)) return '';
   return 'REPORT_PDF_PROGRESS_' + id;
+}
+
+function _reportPdfDiagnosticKey(progressId) {
+  const id = String(progressId || '');
+  if (!/^[A-Za-z0-9_-]{8,80}$/.test(id)) return '';
+  return 'REPORT_PDF_DIAGNOSTIC_' + id;
 }
 
 function _setReportPdfProgress(progressId, progress, status, message) {
@@ -7882,10 +8367,19 @@ function handleGetReportGenerationProgress(token, payload) {
   const key = _reportPdfProgressKey(payload.progress_id);
   if (!key) return fail('progress_id tidak valid');
 
-  const cached = CacheService.getScriptCache().get(key);
-  return ok(cached
+  const cache = CacheService.getScriptCache();
+  const cached = cache.get(key);
+  const result = cached
     ? JSON.parse(cached)
-    : { progress: 0, status: 'pending', message: 'Menunggu proses dimulai...' }, 'OK');
+    : { progress: 0, status: 'pending', message: 'Menunggu proses dimulai...' };
+  const diagnosticKey = _reportPdfDiagnosticKey(payload.progress_id);
+  const diagnostic = diagnosticKey ? cache.get(diagnosticKey) : null;
+  if (diagnostic) {
+    const parsedDiagnostic = JSON.parse(diagnostic);
+    result.diagnostic = parsedDiagnostic.latest || parsedDiagnostic;
+    result.diagnostic_history = parsedDiagnostic.history || [result.diagnostic];
+  }
+  return ok(result, 'OK');
 }
 
 function _appendReportElement(container, child) {
@@ -8256,7 +8750,9 @@ function handleGenerateReportPDF(token, payload) {
       ttdKepsekUrl: built.placeholders._TTD_KEPSEK_URL,
       ttdWaliUrl: built.placeholders._TTD_WALI_URL,
       signatureMode: built.data.setting.signature_mode,
-      isGenap: built.placeholders._IS_GENAP === '1'
+      isGenap: built.placeholders._IS_GENAP === '1',
+      keepEmptyEkstrakurikulerRow: built.data.ekskul.length === 0,
+      signatureBlobCache: Object.create(null)
     });
     _setReportPdfProgress(progressId, 80, 'processing', 'Membuat file PDF...');
     const fileName = 'Rapor_' + built.data.siswa.nis + '_' +
@@ -8279,14 +8775,48 @@ function handleGenerateAllReportsPDF(token, payload) {
     return fail('progress_id tidak valid');
   }
 
+  const requestStartedAt = Date.now();
+  let diagnosticStage = 'resolve_active_academic_year';
+  let diagnosticStageStartedAt = Date.now();
+  _logReportPdfDiagnostic(
+    progressId,
+    diagnosticStage,
+    'start',
+    requestStartedAt,
+    diagnosticStageStartedAt
+  );
   const active = _getActiveAcademicYear();
+  _logReportPdfDiagnostic(
+    progressId,
+    diagnosticStage,
+    'done',
+    requestStartedAt,
+    diagnosticStageStartedAt
+  );
   const idTa = payload.id_tahun_ajaran || (active ? active.id_tahun_ajaran : '');
   if (!idTa) return fail('Tidak ada tahun ajaran aktif');
 
   const temporaryFiles = [];
   try {
+    diagnosticStage = 'load_active_students';
+    diagnosticStageStartedAt = Date.now();
+    _logReportPdfDiagnostic(
+      progressId,
+      diagnosticStage,
+      'start',
+      requestStartedAt,
+      diagnosticStageStartedAt
+    );
     _setReportPdfProgress(progressId, 5, 'processing', 'Menyiapkan daftar siswa...');
     const siswaList = _getSiswaAktifDiKelas(payload.id_kelas, idTa);
+    _logReportPdfDiagnostic(
+      progressId,
+      diagnosticStage,
+      'done',
+      requestStartedAt,
+      diagnosticStageStartedAt,
+      'student_count=' + siswaList.length
+    );
     if (siswaList.length === 0) {
       _setReportPdfProgress(progressId, 0, 'failed', 'Tidak ada siswa aktif di kelas ini');
       return fail('Tidak ada siswa aktif di kelas ini');
@@ -8295,7 +8825,9 @@ function handleGenerateAllReportsPDF(token, payload) {
     let combinedReport = null;
     const reportHeaderRows = [];
     const sectionMarkers = [];
+    const signatureBlobCache = Object.create(null);
     for (let i = 0; i < siswaList.length; i++) {
+      const studentNumber = i + 1;
       const progressBefore = 5 + Math.floor((i / siswaList.length) * 75);
       _setReportPdfProgress(
         progressId,
@@ -8304,29 +8836,163 @@ function handleGenerateAllReportsPDF(token, payload) {
         'Membuat rapor ' + (i + 1) + ' dari ' + siswaList.length + '...'
       );
 
+      diagnosticStage = 'build_report_data_student_' + studentNumber;
+      diagnosticStageStartedAt = Date.now();
+      _logReportPdfDiagnostic(
+        progressId,
+        diagnosticStage,
+        'start',
+        requestStartedAt,
+        diagnosticStageStartedAt
+      );
       const built = _buildReportPlaceholders(siswaList[i].id_siswa, idTa);
+      _logReportPdfDiagnostic(
+        progressId,
+        diagnosticStage,
+        'done',
+        requestStartedAt,
+        diagnosticStageStartedAt
+      );
+
+      diagnosticStage = 'fill_report_document_student_' + studentNumber;
+      diagnosticStageStartedAt = Date.now();
+      _logReportPdfDiagnostic(
+        progressId,
+        diagnosticStage,
+        'start',
+        requestStartedAt,
+        diagnosticStageStartedAt
+      );
       const report = _fillReportDoc(built.placeholders, {
         ttdKepsekUrl: built.placeholders._TTD_KEPSEK_URL,
         ttdWaliUrl: built.placeholders._TTD_WALI_URL,
         signatureMode: built.data.setting.signature_mode,
-        isGenap: built.placeholders._IS_GENAP === '1'
+        isGenap: built.placeholders._IS_GENAP === '1',
+        keepEmptyEkstrakurikulerRow: built.data.ekskul.length === 0,
+        signatureBlobCache: signatureBlobCache
       });
+      _logReportPdfDiagnostic(
+        progressId,
+        diagnosticStage,
+        'done',
+        requestStartedAt,
+        diagnosticStageStartedAt
+      );
       temporaryFiles.push(report.file);
 
+      diagnosticStage = 'open_source_document_student_' + studentNumber;
+      diagnosticStageStartedAt = Date.now();
+      _logReportPdfDiagnostic(
+        progressId,
+        diagnosticStage,
+        'start',
+        requestStartedAt,
+        diagnosticStageStartedAt
+      );
       const sourceDoc = DocumentApp.openById(report.file.getId());
+      _logReportPdfDiagnostic(
+        progressId,
+        diagnosticStage,
+        'done',
+        requestStartedAt,
+        diagnosticStageStartedAt
+      );
+
+      diagnosticStage = 'build_report_header_student_' + studentNumber;
+      diagnosticStageStartedAt = Date.now();
+      _logReportPdfDiagnostic(
+        progressId,
+        diagnosticStage,
+        'start',
+        requestStartedAt,
+        diagnosticStageStartedAt
+      );
       reportHeaderRows.push(_buildReportHeaderRows(built.placeholders));
+      _logReportPdfDiagnostic(
+        progressId,
+        diagnosticStage,
+        'done',
+        requestStartedAt,
+        diagnosticStageStartedAt
+      );
 
       if (!combinedReport) {
         combinedReport = report;
+        diagnosticStage = 'save_first_source_document';
+        diagnosticStageStartedAt = Date.now();
+        _logReportPdfDiagnostic(
+          progressId,
+          diagnosticStage,
+          'start',
+          requestStartedAt,
+          diagnosticStageStartedAt
+        );
         sourceDoc.saveAndClose();
+        _logReportPdfDiagnostic(
+          progressId,
+          diagnosticStage,
+          'done',
+          requestStartedAt,
+          diagnosticStageStartedAt
+        );
       } else {
         const sectionMarker = '__RAPOR_SECTION_' +
           Utilities.getUuid().replace(/-/g, '') + '__';
         sectionMarkers.push(sectionMarker);
+        diagnosticStage = 'open_combined_document';
+        diagnosticStageStartedAt = Date.now();
+        _logReportPdfDiagnostic(
+          progressId,
+          diagnosticStage,
+          'start',
+          requestStartedAt,
+          diagnosticStageStartedAt
+        );
         const targetDoc = DocumentApp.openById(combinedReport.file.getId());
+        _logReportPdfDiagnostic(
+          progressId,
+          diagnosticStage,
+          'done',
+          requestStartedAt,
+          diagnosticStageStartedAt
+        );
+
+        diagnosticStage = 'append_report_document_student_' + studentNumber;
+        diagnosticStageStartedAt = Date.now();
+        _logReportPdfDiagnostic(
+          progressId,
+          diagnosticStage,
+          'start',
+          requestStartedAt,
+          diagnosticStageStartedAt
+        );
         _appendReportDocumentBody(targetDoc.getBody(), sourceDoc, sectionMarker);
+        _logReportPdfDiagnostic(
+          progressId,
+          diagnosticStage,
+          'done',
+          requestStartedAt,
+          diagnosticStageStartedAt
+        );
+
+        diagnosticStage = 'save_appended_documents_student_' + studentNumber;
+        diagnosticStageStartedAt = Date.now();
+        _logReportPdfDiagnostic(
+          progressId,
+          diagnosticStage,
+          'start',
+          requestStartedAt,
+          diagnosticStageStartedAt
+        );
         sourceDoc.saveAndClose();
         targetDoc.saveAndClose();
+        _logReportPdfDiagnostic(
+          progressId,
+          diagnosticStage,
+          'done',
+          requestStartedAt,
+          diagnosticStageStartedAt
+        );
         try {
           report.file.setTrashed(true);
         } catch (cleanupError) {
@@ -8344,21 +9010,79 @@ function handleGenerateAllReportsPDF(token, payload) {
     }
 
     if (sectionMarkers.length > 0) {
+      diagnosticStage = 'apply_section_headers';
+      diagnosticStageStartedAt = Date.now();
+      _logReportPdfDiagnostic(
+        progressId,
+        diagnosticStage,
+        'start',
+        requestStartedAt,
+        diagnosticStageStartedAt,
+        'section_count=' + sectionMarkers.length
+      );
       _applyReportSectionHeaders(
         combinedReport.file.getId(),
         sectionMarkers,
         reportHeaderRows
       );
+      _logReportPdfDiagnostic(
+        progressId,
+        diagnosticStage,
+        'done',
+        requestStartedAt,
+        diagnosticStageStartedAt
+      );
     }
 
-    _setReportPdfProgress(progressId, 90, 'processing', 'Menyusun file PDF gabungan...');
-    const pdf = _docToPdfBase64(
-      combinedReport.doc,
-      'Rapor_Kelas_' + siswaList.length + 'siswa'
+    diagnosticStage = 'create_pdf_download';
+    diagnosticStageStartedAt = Date.now();
+    _logReportPdfDiagnostic(
+      progressId,
+      diagnosticStage,
+      'start',
+      requestStartedAt,
+      diagnosticStageStartedAt
     );
-    _setReportPdfProgress(progressId, 100, 'completed', 'PDF gabungan siap diunduh');
-    return ok(pdf, siswaList.length + ' rapor digabung dalam 1 PDF');
+    _setReportPdfProgress(progressId, 90, 'processing', 'Menyusun file PDF gabungan...');
+    const pdf = _createReportPdfDownload(
+      combinedReport.doc,
+      'Rapor_Kelas_' + siswaList.length + 'siswa',
+      session.id_guru,
+      progressId,
+      requestStartedAt
+    );
+    _logReportPdfDiagnostic(
+      progressId,
+      diagnosticStage,
+      'done',
+      requestStartedAt,
+      diagnosticStageStartedAt,
+      'bytes=' + pdf.size
+    );
+    _setReportPdfProgress(progressId, 90, 'processing', 'PDF siap, menyiapkan unduhan bertahap...');
+    _logReportPdfDiagnostic(
+      progressId,
+      'request',
+      'completed',
+      requestStartedAt,
+      requestStartedAt,
+      'bytes=' + pdf.size,
+      {
+        download_id: pdf.download_id,
+        filename: pdf.filename,
+        size: pdf.size
+      }
+    );
+    return ok(pdf, siswaList.length + ' rapor digabung; file siap diunduh bertahap');
   } catch (e) {
+    _logReportPdfDiagnostic(
+      progressId,
+      diagnosticStage,
+      'error',
+      requestStartedAt,
+      diagnosticStageStartedAt,
+      e.stack || e.message || String(e)
+    );
     _setReportPdfProgress(progressId, 0, 'failed', 'Gagal membuat PDF gabungan');
     temporaryFiles.forEach(function (file) {
       try {
@@ -8737,6 +9461,8 @@ function doGet(e) {
 }
 
 function doPost(e) {
+  const doPostStartedAt = Date.now();
+  let diagnosticProgressId = '';
   try {
     let body = {};
     if (e && e.postData && e.postData.contents) {
@@ -8745,6 +9471,9 @@ function doPost(e) {
     const action = String(body.action || '').trim();
     const token = String(body.token || '').trim();
     const payload = body.payload || {};
+    if (action === 'generateAllReportsPDF') {
+      diagnosticProgressId = String(payload.progress_id || '');
+    }
     
     if (!action) return jsonResponse(fail('Action wajib diisi'));
     
@@ -8772,6 +9501,7 @@ function doPost(e) {
     // ===== AKHIR CEK MAINTENANCE =====
 
     let result;
+    const dispatchStartedAt = Date.now();
     switch (action) {
       // ===== APP VERSION & MAINTENANCE =====
       case 'getAppVersion':         result = handleGetAppVersion(); break;
@@ -8804,6 +9534,7 @@ function doPost(e) {
       case 'createAcademicYear':  result = handleCreateAcademicYear(token, payload); break;
       case 'setActiveSemester':   result = handleSetActiveSemester(token, payload); break;
       case 'copyPreviousYear':    result = handleCopyPreviousYear(token, payload); break;
+      case 'copyPreviousSemester': result = handleCopyPreviousSemester(token, payload); break;
 
       // ===== GURU =====
       case 'getTeachers':            result = handleGetTeachers(token, payload); break;
@@ -8941,6 +9672,8 @@ function doPost(e) {
       case 'generateReportPDF':       result = handleGenerateReportPDF(token, payload); break;
       case 'getReportGenerationProgress': result = handleGetReportGenerationProgress(token, payload); break;
       case 'generateAllReportsPDF':   result = handleGenerateAllReportsPDF(token, payload); break;
+      case 'getReportPdfChunk':       result = handleGetReportPdfChunk(token, payload); break;
+      case 'completeReportPdfDownload': result = handleCompleteReportPdfDownload(token, payload); break;
       case 'generateLedgerPDF':       result = handleGenerateLedgerPDF(token, payload); break;
       case 'generateStudentBookPDF':  result = handleGenerateStudentBookPDF(token, payload); break;
       case 'generateAllStudentBookPDF': result = handleGenerateAllStudentBookPDF(token, payload); break;
@@ -8959,8 +9692,47 @@ function doPost(e) {
       default:
         result = fail('Action tidak dikenal: ' + action);
     }
-    return jsonResponse(result);
+    if (diagnosticProgressId) {
+      _logReportPdfDiagnostic(
+        diagnosticProgressId,
+        'doPost_handler_returned',
+        'done',
+        doPostStartedAt,
+        dispatchStartedAt
+      );
+    }
+    const responseStartedAt = Date.now();
+    if (diagnosticProgressId) {
+      _logReportPdfDiagnostic(
+        diagnosticProgressId,
+        'doPost_json_response',
+        'start',
+        doPostStartedAt,
+        responseStartedAt
+      );
+    }
+    const response = jsonResponse(result);
+    if (diagnosticProgressId) {
+      _logReportPdfDiagnostic(
+        diagnosticProgressId,
+        'doPost_json_response',
+        'done',
+        doPostStartedAt,
+        responseStartedAt
+      );
+    }
+    return response;
   } catch (err) {
+    if (diagnosticProgressId) {
+      _logReportPdfDiagnostic(
+        diagnosticProgressId,
+        'doPost_exception',
+        'error',
+        doPostStartedAt,
+        doPostStartedAt,
+        err.message || String(err)
+      );
+    }
     return jsonResponse(fail(err.message || String(err)));
   }
 }

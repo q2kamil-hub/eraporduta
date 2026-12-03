@@ -307,7 +307,7 @@ MASTER KEPALA SEKOLAH PAGE
         </div>
         <input type="file" id="file-ttd" class="d-none" accept="image/png, image/jpeg, image/jpg">
         <button class="btn btn-outline btn-sm" onclick="document.getElementById('file-ttd').click()">Pilih File TTD</button>
-        <div class="form-help mt-2">Format: PNG (transparan lebih baik) / JPG. Maksimal 2MB.</div>
+        <div class="form-help mt-2">Format: PNG/JPG, maksimal 2MB. Gambar akan dioptimalkan agar PDF gabungan lebih ringan.</div>
       </div>
     `;
 
@@ -353,11 +353,11 @@ MASTER KEPALA SEKOLAH PAGE
       uploadBtn.innerHTML = '<span class="loading"></span> Mengupload...';
 
       try {
-        const base64 = await App.readFileAsBase64(pendingTtdFile);
+        const optimizedTtd = await App.prepareSignatureImageUpload(pendingTtdFile);
         const res = await App.apiCall('uploadPrincipalSignature', {
-          base64: base64,
-          filename: pendingTtdFile.name,
-          mimeType: pendingTtdFile.type
+          base64: optimizedTtd.base64,
+          filename: optimizedTtd.filename,
+          mimeType: optimizedTtd.mimeType
         });
 
         if (res.success) {

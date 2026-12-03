@@ -411,6 +411,53 @@
     });
   }
 
+  function prepareSignatureImageUpload(file) {
+    return new Promise(function (resolve, reject) {
+      const reader = new FileReader();
+      reader.onload = function () {
+        const image = new Image();
+        image.onload = function () {
+          if (!image.naturalWidth || !image.naturalHeight) {
+            reject(new Error('Dimensi gambar TTD tidak valid'));
+            return;
+          }
+
+          const scale = Math.min(1, 640 / image.naturalWidth, 300 / image.naturalHeight);
+          const canvas = document.createElement('canvas');
+          canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+          canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+          const context = canvas.getContext('2d');
+          if (!context) {
+            reject(new Error('Browser tidak mendukung pemrosesan gambar TTD'));
+            return;
+          }
+
+          context.fillStyle = '#fff';
+          context.fillRect(0, 0, canvas.width, canvas.height);
+          context.drawImage(image, 0, 0, canvas.width, canvas.height);
+          canvas.toBlob(function (blob) {
+            if (!blob) {
+              reject(new Error('Gambar TTD gagal dioptimalkan'));
+              return;
+            }
+            readFileAsBase64(blob).then(function (base64) {
+              resolve({
+                base64: base64,
+                filename: String(file.name || 'ttd').replace(/\.[^.]*$/, '') + '.jpg',
+                mimeType: 'image/jpeg',
+                size: blob.size
+              });
+            }, reject);
+          }, 'image/jpeg', 0.82);
+        };
+        image.onerror = function () { reject(new Error('File TTD tidak dapat dibuka sebagai gambar')); };
+        image.src = String(reader.result || '');
+      };
+      reader.onerror = function () { reject(reader.error || new Error('File TTD gagal dibaca')); };
+      reader.readAsDataURL(file);
+    });
+  }
+
   // ==================================================================
   // LOADING OVERLAY
   // ==================================================================
@@ -866,6 +913,7 @@
     qsa: qsa,
     downloadBase64: downloadBase64,
     readFileAsBase64: readFileAsBase64,
+    prepareSignatureImageUpload: prepareSignatureImageUpload,
     showLoading: showLoading,
     hideLoading: hideLoading,
     navigate: navigate,

@@ -230,7 +230,7 @@
         '<div class="form-help">' +
           (guru.has_ttd
             ? 'TTD sudah diunggah. Pilih file baru untuk menggantinya.'
-            : 'Format PNG/JPEG, maksimal 2 MB. File disimpan privat di Google Drive.') +
+            :             'Format PNG/JPEG, maksimal 2 MB. Gambar dioptimalkan agar PDF gabungan lebih ringan; file disimpan privat di Google Drive.') +
         '</div>' +
       '</div>' +
       '<div class="form-row">' +
@@ -323,15 +323,6 @@
     });
   }
 
-  function readFileAsDataUrl(file) {
-    return new Promise(function (resolve, reject) {
-      const reader = new FileReader();
-      reader.onload = function () { resolve(reader.result); };
-      reader.onerror = function () { reject(new Error('File TTD gagal dibaca')); };
-      reader.readAsDataURL(file);
-    });
-  }
-
   async function submitForm(modal, existingGuru) {
     const b = modal.getBody();
     const nama = b.querySelector('#f-nama').value.trim();
@@ -386,12 +377,12 @@
       if (ttdFile) {
         saveBtn.innerHTML = '<span class="loading"></span> Mengunggah TTD...';
         try {
-          const dataUrl = await readFileAsDataUrl(ttdFile);
+          const optimizedTtd = await App.prepareSignatureImageUpload(ttdFile);
           const uploadRes = await App.apiCall('uploadTeacherSignature', {
             id_guru: existingGuru ? existingGuru.id_guru : res.data.id_guru,
-            filename: ttdFile.name,
-            mimeType: ttdFile.type,
-            base64: dataUrl
+            filename: optimizedTtd.filename,
+            mimeType: optimizedTtd.mimeType,
+            base64: optimizedTtd.base64
           });
           if (!uploadRes.success) {
             App.toast.error('Data guru tersimpan, tetapi upload TTD gagal: ' + uploadRes.message +

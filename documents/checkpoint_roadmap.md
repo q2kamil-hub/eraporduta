@@ -1283,3 +1283,191 @@ Fokus beralih ke pekerjaan tertunda (Pending) dari Checkpoint #9:
 2. **Prioritas 2:** Menambahkan tombol "🔄 Tarik Data Tahun Lalu" di `pages/tahun-ajaran.html` (memanfaatkan endpoint `copyPreviousYear` yang sudah ada).
 3. **Prioritas 3:** Halaman `profil.html` dan `ganti-password.html` + endpoint `changePassword`.
 ===== AKHIR KONTEN CHECKPOINT #10 =====
+
+===== KONTEN CHECKPOINT #11 =====
+Checkpoint #11 — Progres Backend Simpan Nilai & Perbaikan Simpan Deskripsi
+Tanggal: 2026-12-02
+Status: Patch diterapkan lokal; menunggu deploy dan uji langsung
+
+1. Patch Backend (`Code.js`)
+- Menambahkan pencatatan progres penyimpanan nilai per siswa menggunakan `CacheService` dengan masa berlaku 600 detik.
+- Menambahkan handler `getGradeSaveProgress` dengan validasi ID progres dan pembatasan akses kepada pemilik progres.
+- `handleSaveGrade` memperbarui progres setelah setiap item diproses serta melaporkan jumlah berhasil dan gagal.
+
+2. Patch Frontend (`pages/nilai.html`)
+- Menambahkan polling progres backend selama proses simpan nilai batch.
+- Memeriksa `res.success` saat menyimpan deskripsi; deskripsi yang gagal tetap ditandai agar dapat dicoba ulang.
+- Mengirim deskripsi kosong agar pengosongan deskripsi ikut tersimpan.
+- Menampilkan kegagalan nilai yang dilaporkan backend dalam ringkasan proses.
+
+3. Validasi
+- Pemeriksaan sintaks `Code.js` dan skrip inline `nilai.html` lulus.
+- Uji backend tiruan menghasilkan progres akhir 2/2 dengan satu item berhasil dan satu gagal.
+- Diagnostics editor tidak menemukan error.
+- Belum diuji langsung pada deployment Google Apps Script atau browser.
+
+4. Langkah Berikutnya
+1. Deploy versi terbaru `Code.js` di Google Apps Script dan pastikan `pages/nilai.html` terbaru digunakan.
+2. Uji simpan pada kelas dengan beberapa siswa dan pastikan progres bergerak berdasarkan pemrosesan backend.
+3. Uji nilai gagal/invalid serta simpan deskripsi berhasil, gagal, dan dikosongkan; pastikan kegagalan dapat dicoba ulang.
+4. Pastikan owner check dan pembacaan progres berjalan pada deployment sebenarnya.
+===== AKHIR KONTEN CHECKPOINT #11 =====
+
+===== KONTEN CHECKPOINT #12 =====
+Checkpoint #12 — Salin Data Antar Semester dan Tahun Ajaran
+Tanggal: 2026-12-02
+Status: Patch backend dan frontend selesai lokal; menunggu deploy/uji langsung
+
+1. Perubahan Frontend (`pages/tahun-ajaran.html`)
+- Menggunakan halaman Tahun Ajaran yang sudah ada; tidak membuat halaman baru.
+- Menampilkan aksi "Salin Semester Sebelumnya" untuk target Genap jika tersedia sumber Ganjil pada tahun ajaran yang sama.
+- Menampilkan aksi "Tarik Data Tahun Lalu" untuk target Ganjil jika tersedia sumber Genap dari tahun ajaran sebelumnya.
+- Konfirmasi mencantumkan periode sumber/tujuan serta menjelaskan data yang tidak disalin dan apakah kelas perlu dipetakan ulang.
+- Hasil menampilkan jumlah data baru dan data yang sebelumnya sudah ada.
+
+2. Perubahan Backend (`Code.js`)
+- `copyPreviousYear` divalidasi untuk perpindahan dari Genap tahun sebelumnya ke Ganjil tahun berikutnya. Membuat riwayat siswa aktif dengan kelas kosong, sehingga kelas perlu dipetakan untuk tahun ajaran baru.
+- Menambahkan `copyPreviousSemester`, khusus perpindahan Ganjil ke Genap pada tahun ajaran yang sama; pemetaan kelas siswa tetap sama.
+- Kedua alur menyalin penugasan pembelajaran, wali kelas aktif, pembina ekskul, dan koordinator kokurikuler; nilai dan kegiatan kokurikuler global tidak disalin.
+- Menambahkan validasi admin, penguncian proses, serta pencegahan duplikasi saat proses dijalankan ulang. Penyalinan semester menolak riwayat kelas ganda atau konflik pemetaan.
+- Menambahkan dispatch API `copyPreviousSemester`.
+
+3. Dokumentasi dan Validasi
+- Memperbarui `documents/end_point_appscript.md` untuk kedua endpoint beserta syarat sumber/tujuan.
+- Sintaks `Code.js` dan skrip inline halaman lulus pemeriksaan.
+- Uji mock backend mencakup penyalinan tahunan, kelas semester yang dipertahankan, data kokurikuler global tidak terduplikasi, pengulangan aman, dan pasangan periode tidak valid ditolak.
+- Uji mock frontend memastikan kedua aksi ditampilkan hanya untuk target yang memiliki sumber yang sesuai.
+- Belum diuji pada deployment Google Apps Script atau browser langsung.
+
+4. Langkah Berikutnya
+1. Deploy versi terbaru `Code.js` dan pastikan `pages/tahun-ajaran.html` terbaru digunakan.
+2. Uji perpindahan Ganjil ke Genap dan pastikan pemetaan siswa tetap di kelas yang sama.
+3. Uji perpindahan Genap ke Ganjil tahun ajaran baru dan lanjutkan pemetaan kelas siswa.
+4. Pastikan penugasan guru/wali/pembina/koordinator dan jumlah hasil sesuai data aktual.
+===== AKHIR KONTEN CHECKPOINT #12 =====
+
+===== KONTEN CHECKPOINT #13 =====
+Checkpoint #13 — Perbaikan PDF Gabungan Mode Scan dan Baris Kosong Ekskul
+Tanggal: 2026-12-02
+Status: Patch lokal selesai; perlu deploy dan verifikasi langsung
+
+1. Tabel Ekskul Kosong
+- Menambahkan marker khusus untuk baris ekskul kosong.
+- Saat siswa belum memiliki data ekskul, generator mempertahankan satu baris kosong di bawah header; baris placeholder kosong lain tetap dibersihkan.
+- Berlaku untuk PDF siswa tunggal dan PDF gabungan kelas.
+
+2. PDF Gabungan TTD Scan
+- Blob TTD privat dari Google Drive di-cache selama satu proses PDF gabungan agar tidak dibaca berulang untuk setiap siswa.
+- Menambahkan optimasi gambar TTD di browser: ukuran maksimal 640 × 300 piksel dan dikirim sebagai JPEG kualitas 82% saat upload melalui Master Guru/Master Kepala Sekolah.
+- TTD yang sudah terunggah sebelumnya tidak otomatis diubah; unggah ulang melalui halaman Master Guru dan Master Kepala Sekolah untuk menggunakan file hasil optimasi.
+
+3. Validasi
+- Sintaks `Code.js`, `app.js`, dan skrip halaman cetak/guru/kepala sekolah lulus.
+- Uji mock memastikan baris kosong ekskul tersisa satu, blob TTD hanya dibaca sekali untuk penyisipan berulang, dan helper optimasi menghasilkan JPEG.
+- Belum diuji pada Google Apps Script atau browser langsung; penyebab spesifik `Network error: Failed to fetch` belum dapat dikonfirmasi dari lingkungan lokal.
+
+4. Langkah Berikutnya
+1. Deploy versi terbaru `Code.js`, `app.js`, `pages/cetak-rapor.html`, `pages/master-guru.html`, dan `pages/master-kepsek.html`.
+2. Unggah ulang TTD wali kelas dan kepala sekolah supaya ukurannya dioptimalkan.
+3. Uji PDF gabungan mode Basah untuk siswa tanpa ekskul, lalu mode Scan untuk satu kelas.
+4. Jika masih gagal, periksa log eksekusi Apps Script serta ukuran PDF/progres backend untuk memastikan apakah tersisa batas waktu atau ukuran respons.
+===== AKHIR KONTEN CHECKPOINT #13 =====
+
+===== KONTEN CHECKPOINT #14 =====
+Checkpoint #14 — Unduhan PDF Gabungan Bertahap
+Tanggal: 2026-12-02
+Status: Patch lokal selesai; perlu deploy dan verifikasi langsung
+
+1. Perubahan Unduhan PDF Kelas
+- PDF gabungan sekarang disimpan sebagai file sementara di folder `TEMP_RAPOR_DOWNLOADS`, bukan dikirim sebagai satu respons Base64 besar.
+- Backend menyediakan endpoint untuk mengambil PDF per potongan 512 KiB kurang 2 byte agar potongan Base64 dapat disambung tanpa merusak padding.
+- Pengambilan dan penghapusan file terikat ke `id_guru` pemilik sesi. File sementara dibersihkan setelah unduhan; file yang tertinggal dibersihkan saat proses unduhan berikutnya setelah TTL 30 menit.
+- Frontend merangkai potongan, menampilkan progres unduhan, memulai unduhan PDF, lalu meminta cleanup. Jalur respons Base64 lama tetap didukung selama transisi deployment.
+
+2. Validasi
+- Sintaks `Code.js` dan skrip inline `pages/cetak-rapor.html` lulus pemeriksaan Node.js.
+- Mock backend dan frontend memverifikasi penyusunan ulang byte PDF lintas beberapa potongan, penolakan akses pengguna lain/offset tidak valid, serta cleanup file dan metadata.
+- Belum diuji pada Google Apps Script atau browser langsung; penyebab spesifik `Network error: Failed to fetch` belum terkonfirmasi.
+
+3. Langkah Berikutnya
+1. Deploy `Code.js` dan `pages/cetak-rapor.html` secara bersamaan.
+2. Uji unduh PDF gabungan untuk kelas dengan TTD scan wali kelas dan kepala sekolah.
+3. Jika proses gagal sebelum unduhan bertahap dimulai, periksa log eksekusi Apps Script untuk memastikan apakah masih terjadi timeout saat membuat PDF.
+===== AKHIR KONTEN CHECKPOINT #14 =====
+
+===== KONTEN CHECKPOINT #15 =====
+Checkpoint #15 — Diagnosis Timeout Backend PDF Gabungan
+Tanggal: 2026-12-03
+Status: Instrumentasi lokal selesai; perlu deploy dan tes terarah
+
+1. Temuan
+- Uji PowerShell login berhasil, menemukan kelas 7B pada TA 2026/2027 Ganjil, tetapi API hanya menemukan 1 siswa aktif; tes dihentikan sampai jumlah yang diharapkan diubah menjadi 1.
+- Dengan satu siswa, permintaan `generateAllReportsPDF` tetap mengalami timeout pada sisi klien sebelum menerima `download_id`; endpoint potongan PDF tidak terpanggil.
+- Riwayat Apps Script memuat beberapa eksekusi `doPost` berstatus `Timed Out` setelah sekitar 360 detik dengan `Exceeded maximum execution time`. Ini mengarah ke batas waktu eksekusi backend, bukan tahap transfer potongan.
+
+2. Instrumentasi
+- Menambahkan log `[REPORT_PDF_DIAG]` berisi progress ID, nama tahap, event mulai/selesai/error, durasi tahap dan total waktu.
+- Tahap yang dicatat meliputi pemuatan siswa, pembentukan data rapor, pengisian dokumen, penggabungan dokumen, ekspor PDF, serta penyimpanan file sementara di Drive.
+- Log tidak menyertakan token, password, nama, atau ID siswa.
+- Karena log eksekusi tidak terlihat pada detail Web App, tahap diagnostik terakhir juga disimpan terpisah di Script Cache selama 6 jam dan disertakan pada respons `getReportGenerationProgress`.
+
+3. Validasi dan Langkah Berikutnya
+- `node --check Code.js` serta mock persistensi, pembacaan endpoint progres, TTL, dan pemfilteran detail error lulus.
+- Belum diuji pada Apps Script.
+1. Deploy `Code.js` terbaru.
+2. Ulangi uji PowerShell untuk satu siswa; pada blok `catch`, panggil `getReportGenerationProgress` menggunakan progress ID tes.
+3. Baca field `data.diagnostic`; event `start` terakhir tanpa `done` menunjukkan operasi yang mencapai batas waktu.
+===== AKHIR KONTEN CHECKPOINT #15 =====
+
+===== KONTEN CHECKPOINT #16 =====
+Checkpoint #16 — Menelusuri Respons doPost PDF Gabungan
+Tanggal: 2026-12-03
+Status: Instrumentasi lanjutan lokal selesai; perlu deploy dan tes terarah
+
+1. Temuan Terbaru
+- Uji satu siswa mencapai diagnostik `stage=request`, `event=completed` pada 325.159 ms, tetapi PowerShell tetap timeout pada action `generateAllReportsPDF`.
+- Ini membuktikan handler laporan mencapai penanda akhir, tetapi belum membuktikan respons JSON berhasil dibuat/dikirim oleh `doPost`.
+- Eksekusi membuat PDF sementara; respons klien tidak membawa `download_id`, sehingga cleanup normal dari klien tidak terpanggil.
+
+2. Instrumentasi Lanjutan
+- Diagnostik cache kini menyimpan riwayat hingga 80 event selama 6 jam dan menyertakannya melalui `getReportGenerationProgress`.
+- Event akhir menyimpan metadata unduhan yang aman, termasuk `download_id`, agar endpoint potongan dapat diuji setelah respons awal timeout.
+- Menambahkan penanda `doPost_handler_returned` dan awal/selesai `doPost_json_response` untuk membedakan hasil handler dari pembuatan respons web app.
+- Tidak ada detail stack error yang dimasukkan ke diagnostik cache.
+
+3. Validasi dan Langkah Berikutnya
+- Sintaks `Code.js` serta mock riwayat diagnostik, metadata unduhan, TTL, dan penyaringan detail error lulus.
+- Belum diuji pada Apps Script.
+1. Deploy versi `Code.js` terbaru.
+2. Jalankan sekali lagi tes satu siswa dengan catch PowerShell yang mencetak `diagnostic_history`.
+3. Jika riwayat berisi `download_id`, uji satu potongan melalui `getReportPdfChunk`; pastikan file dibersihkan di `finally`.
+4. Gunakan event `doPost_json_response` terakhir untuk memastikan apakah kendala ada sebelum atau sesudah respons JSON dibuat.
+===== AKHIR KONTEN CHECKPOINT #16 =====
+
+===== KONTEN CHECKPOINT #17 =====
+Checkpoint #17 — ZIP Rapor Kelas per Siswa
+Tanggal: 2026-12-03
+Status: Patch lokal selesai; perlu deploy dan verifikasi browser
+
+1. Temuan
+- Uji nyata `generateReportPDF` untuk satu siswa berhasil dalam 22.467 ms dan menghasilkan PDF valid 107.817 byte.
+- Daftar API dan sheet sama-sama menunjukkan kelas 7B memiliki 23 siswa aktif.
+- Proses satu permintaan massal kelas sebelumnya terkena batas waktu Apps Script; UI sekarang menghindari satu permintaan panjang.
+
+2. Perubahan
+- Tombol cetak massal memanggil `generateReportPDF` satu siswa per permintaan secara berurutan, menampilkan progres per siswa, lalu menyusun dan mengunduh satu ZIP lokal di browser.
+- ZIP menggunakan penyimpanan tanpa kompresi tambahan; nama PDF diberi nomor urut. Jika pembuatan satu PDF gagal atau hasilnya bukan PDF valid, proses berhenti dan tidak mengunduh arsip parsial.
+- Helper ZIP diuji tanpa pustaka eksternal; PDF tetap di browser dan tidak dibuat sebagai file PDF Drive terpisah.
+- Dokumen Google Docs sementara dipindahkan ke Sampah setelah konversi berhasil maupun gagal. Kegagalan pembersihan dilaporkan melalui respons API.
+- Pemindahan ke Sampah bukan penghapusan permanen langsung dari Drive.
+
+3. Validasi
+- `node --check Code.js` dan pemeriksaan sintaks skrip inline `pages/cetak-rapor.html` lulus.
+- ZIP hasil helper dapat dibaca oleh Python `zipfile`; nama UTF-8, CRC, dan isi kedua PDF uji diverifikasi.
+- Belum diuji pada browser atau Apps Script setelah patch ini.
+
+4. Langkah Berikutnya
+1. Deploy `Code.js` dan `pages/cetak-rapor.html` secara bersamaan.
+2. Uji unduh ZIP kelas 7B dengan 23 siswa dan pastikan arsip berisi 23 PDF valid.
+3. Pastikan dokumen `TEMP_RAPOR_*` masuk ke Sampah, termasuk bila salah satu pembuatan PDF gagal.
+===== AKHIR KONTEN CHECKPOINT #17 =====

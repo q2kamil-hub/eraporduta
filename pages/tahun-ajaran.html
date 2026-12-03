@@ -5,7 +5,7 @@
   <div class="page-header">
     <div>
       <h2>Tahun Ajaran & Semester</h2>
-      <div class="subtitle">Kelola periode akademik dan tentukan semester yang sedang berjalan</div>
+      <div class="subtitle">Kelola periode akademik. Salin semester mempertahankan kelas siswa; tahun ajaran baru memerlukan pemetaan kelas ulang.</div>
     </div>
     <div class="header-actions">
       <button class="btn btn-primary" id="btn-add-ta">+ Tambah Tahun Ajaran</button>
@@ -49,7 +49,7 @@
               <th>Tanggal Mulai</th>
               <th>Tanggal Selesai</th>
               <th style="width:120px;">Status</th>
-              <th style="width:220px;" class="text-center">Aksi</th>
+              <th style="width:360px;" class="text-center">Aksi</th>
             </tr>
           </thead>
           <tbody id="ta-tbody"></tbody>
@@ -144,6 +144,18 @@ TAHUN AJARAN PAGE
       const btnSetActive = isActive
         ? '<span class="text-xs text-muted">Sedang berjalan</span>'
         : '<button class="btn btn-accent btn-sm" data-action="set-active" data-id="' + t.id_tahun_ajaran + '">Jadikan Aktif</button>';
+      const transfer = getTransferSource(t);
+      let btnCopy = '';
+      if (transfer) {
+        const action = transfer.type === 'year' ? 'copy-year' : 'copy-semester';
+        const label = transfer.type === 'year'
+          ? 'Tarik Data Tahun Lalu'
+          : 'Salin Semester Sebelumnya';
+        btnCopy = '<button class="btn btn-primary btn-sm" data-action="' + action +
+          '" data-id="' + App.escapeHtml(t.id_tahun_ajaran) +
+          '" data-source-id="' + App.escapeHtml(transfer.source.id_tahun_ajaran) +
+          '">' + label + '</button>';
+      }
 
       html += '<tr>' +
         '<td class="text-center">' + (idx + 1) + '</td>' +
@@ -152,7 +164,7 @@ TAHUN AJARAN PAGE
         '<td>' + App.formatDate(t.tanggal_mulai) + '</td>' +
         '<td>' + App.formatDate(t.tanggal_selesai) + '</td>' +
         '<td>' + statusBadge + '</td>' +
-        '<td class="text-center">' + btnSetActive + '</td>' +
+        '<td><div class="d-flex align-center justify-center flex-wrap gap-1">' + btnSetActive + btnCopy + '</div></td>' +
         '</tr>';
     });
 
@@ -165,8 +177,33 @@ TAHUN AJARAN PAGE
         const action = btn.getAttribute('data-action');
         const id = btn.getAttribute('data-id');
         if (action === 'set-active') confirmSetActive(id);
+        if (action === 'copy-year' || action === 'copy-semester') {
+          confirmCopyData(action, btn.getAttribute('data-source-id'), id);
+        }
       });
     });
+  }
+
+  function getTransferSource(target) {
+    if (target.semester === 'Genap') {
+      const source = allTA.find(function (period) {
+        return String(period.tahun_ajaran) === String(target.tahun_ajaran)
+          && period.semester === 'Ganjil';
+      });
+      return source ? { type: 'semester', source: source } : null;
+    }
+
+    if (target.semester !== 'Ganjil') return null;
+    const targetMatch = String(target.tahun_ajaran || '').trim().match(/^(\d{4})\s*\/\s*(\d{4})$/);
+    if (!targetMatch || Number(targetMatch[2]) !== Number(targetMatch[1]) + 1) return null;
+    const source = allTA.find(function (period) {
+      const sourceMatch = String(period.tahun_ajaran || '').trim().match(/^(\d{4})\s*\/\s*(\d{4})$/);
+      return sourceMatch
+        && Number(sourceMatch[2]) === Number(sourceMatch[1]) + 1
+        && Number(sourceMatch[2]) === Number(targetMatch[1])
+        && period.semester === 'Genap';
+    });
+    return source ? { type: 'year', source: source } : null;
   }
 
   // ----------------------------------------------------------------
@@ -191,6 +228,56 @@ TAHUN AJARAN PAGE
     } else {
       App.toast.error(res.message);
     }
+  }
+
+  async function confirmCopyData(action, sourceId, targetId) {
+    const source = allTA.find(function (period) {
+      return String(period.id_tahun_ajaran) === String(sourceId);
+    });
+    const target = allTA.find(function (period) {
+      return String(period.id_tahun_ajaran) === String(targetId);
+    });
+    if (!source || !target) {
+      App.toast.error('Periode sumber atau tujuan tidak ditemukan. Muat ulang halaman.');
+      return;
+    }
+
+    const isYearCopy = action === 'copy-year';
+    const message = isYearCopy
+      ? 'Salin penugasan pembelajaran, wali kelas, pembina/koordinator, dan buat riwayat siswa untuk TA tujuan? Kelas siswa pada TA baru akan dikosongkan dan perlu dipetakan ulang. Nilai dan kegiatan kokurikuler tidak disalin.'
+      : 'Salin penugasan pembelajaran, wali kelas, pembina/koordinator, serta pemetaan kelas yang sama ke semester tujuan? Nilai dan kegiatan kokurikuler tidak disalin.';
+    const confirmed = await App.confirmDialog({
+      title: isYearCopy ? 'Tarik Data Tahun Lalu' : 'Salin Data Semester Sebelumnya',
+      message: 'Sumber: TA ' + source.tahun_ajaran + ' Semester ' + source.semester +
+        '. Tujuan: TA ' + target.tahun_ajaran + ' Semester ' + target.semester + '. ' + message,
+      confirmText: isYearCopy ? 'Ya, Tarik Data' : 'Ya, Salin Data',
+      type: 'warning'
+    });
+    if (!confirmed) return;
+
+    const res = await App.apiCall(
+      isYearCopy ? 'copyPreviousYear' : 'copyPreviousSemester',
+      { sourceId: sourceId, targetId: targetId }
+    );
+    if (!res.success) {
+      App.toast.error(res.message || 'Gagal menyalin data periode.');
+      return;
+    }
+
+    const report = res.data || {};
+    const summaries = [
+      ['pembelajaran', 'pembelajaran'],
+      ['wali_kelas', 'wali kelas'],
+      ['pembina_ekskul', 'pembina ekskul'],
+      ['koordinator_kokurikuler', 'koordinator kokurikuler'],
+      ['riwayat_kelas', 'riwayat siswa']
+    ].map(function (item) {
+      const copied = Number(report[item[0]] || 0);
+      const skipped = Number(report[item[0] + '_skipped'] || 0);
+      return item[1] + ': ' + copied + (skipped ? ' baru, ' + skipped + ' sudah ada' : '');
+    });
+    App.toast.success(res.message + ' (' + summaries.join('; ') + ')');
+    await loadTA();
   }
 
   // ----------------------------------------------------------------

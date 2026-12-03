@@ -74,7 +74,7 @@
     <div class="card-body">
       <div class="form-help mb-3" style="padding:8px; background:#e3f2fd; border-radius:4px;">
         💡 <b>Preview</b> membuka modal HTML (cepat). <b>Download PDF</b> menghasilkan file PDF siap cetak.
-        Untuk cetak massal 1 kelas, gunakan tombol "Download PDF (1 Kelas - Gabung)".
+        Untuk cetak massal, PDF dibuat per siswa lalu diunduh sebagai satu file ZIP.
       </div>
       <div class="d-flex gap-2 flex-wrap">
         <button class="btn btn-outline" id="btn-preview" disabled>
@@ -86,7 +86,7 @@
         </button>
         <button class="btn btn-accent" id="btn-download-all" disabled>
           <span class="loading d-none" id="load-download-all"></span>
-          ⬇ Download PDF (1 Kelas - Gabung)
+          ⬇ Download ZIP (1 Kelas)
         </button>
       </div>
       <div id="download-one-progress" class="download-progress mt-3" role="status" aria-live="polite" hidden>
@@ -99,7 +99,7 @@
       </div>
       <div id="download-all-progress" class="download-progress mt-3" role="status" aria-live="polite" hidden>
         <div class="progress-label">
-          <span class="download-progress-message">Sedang menggabungkan PDF rapor satu kelas...</span>
+          <span class="download-progress-message">Sedang membuat PDF rapor satu kelas...</span>
         </div>
         <div class="progress" aria-hidden="true">
           <div class="progress-bar progress-bar-indeterminate"></div>
@@ -438,7 +438,7 @@ CETAK RAPOR PAGE
       btnPreview.disabled = true;
       btnDownloadOne.disabled = true;
       statusEl.innerHTML = 'Kelas: <b>' + App.escapeHtml(currentKelas.nama_kelas) +
-        '</b> (' + siswaList.length + ' siswa). Pilih siswa untuk Preview/Download 1, atau langsung Download 1 Kelas.';
+        '</b> (' + siswaList.length + ' siswa). Pilih siswa untuk Preview/Download 1, atau langsung Download ZIP 1 Kelas.';
     }
 
     if (isPdfGenerating) {
@@ -599,7 +599,7 @@ CETAK RAPOR PAGE
     }
   }
 
-  function startReportProgressPolling(progressId, progressElementId) {
+  function startReportProgressPolling(progressId, progressElementId, batchProgress) {
     let stopped = false;
 
     async function poll() {
@@ -610,11 +610,21 @@ CETAK RAPOR PAGE
           });
           if (stopped) return;
           if (res.success && res.data && res.data.status !== 'pending') {
+            let progress = res.data.progress;
+            let message = res.data.message;
+            if (batchProgress) {
+              progress = Math.floor(
+                ((batchProgress.completed + (res.data.progress / 100)) /
+                  batchProgress.total) * 90
+              );
+              message = 'Rapor ' + batchProgress.current + ' dari ' +
+                batchProgress.total + ': ' + message;
+            }
             setDownloadProgress(
               progressElementId,
               true,
-              res.data.message,
-              res.data.progress
+              message,
+              progress
             );
             if (res.data.status === 'completed' || res.data.status === 'failed') return;
           }
@@ -630,6 +640,144 @@ CETAK RAPOR PAGE
 
     poll();
     return function () { stopped = true; };
+  }
+
+  function base64ToPdfBytes(base64, expectedSize) {
+    if (typeof base64 !== 'string' || !base64) {
+      throw new Error('Respons tidak berisi data PDF');
+    }
+
+    const binary = atob(base64);
+    const bytes = new Uint8Array(binary.length);
+    for (let i = 0; i < binary.length; i++) {
+      bytes[i] = binary.charCodeAt(i);
+    }
+
+    if (expectedSize !== undefined && Number(expectedSize) !== bytes.length) {
+      throw new Error('Ukuran PDF tidak sesuai metadata');
+    }
+    if (bytes.length < 5 ||
+        String.fromCharCode(bytes[0], bytes[1], bytes[2], bytes[3], bytes[4]) !== '%PDF-') {
+      throw new Error('Data yang diterima bukan PDF yang valid');
+    }
+    return bytes;
+  }
+
+  function crc32(bytes) {
+    let crc = 0xFFFFFFFF;
+    for (let i = 0; i < bytes.length; i++) {
+      crc ^= bytes[i];
+      for (let bit = 0; bit < 8; bit++) {
+        crc = (crc >>> 1) ^ ((crc & 1) ? 0xEDB88320 : 0);
+      }
+    }
+    return (crc ^ 0xFFFFFFFF) >>> 0;
+  }
+
+  function createZipBlob(entries) {
+    if (!entries.length || entries.length > 0xFFFF) {
+      throw new Error('Jumlah file tidak didukung untuk arsip ZIP');
+    }
+
+    const encoder = new TextEncoder();
+    const now = new Date();
+    const dosTime = (now.getHours() << 11) |
+      (now.getMinutes() << 5) | Math.floor(now.getSeconds() / 2);
+    const dosDate = ((Math.max(1980, now.getFullYear()) - 1980) << 9) |
+      ((now.getMonth() + 1) << 5) | now.getDate();
+    const localParts = [];
+    const centralParts = [];
+    let localOffset = 0;
+
+    entries.forEach(function (entry) {
+      const nameBytes = encoder.encode(entry.filename);
+      const data = entry.bytes;
+      if (nameBytes.length > 0xFFFF || data.length > 0xFFFFFFFF ||
+          localOffset > 0xFFFFFFFF) {
+        throw new Error('Ukuran file terlalu besar untuk arsip ZIP standar');
+      }
+
+      const checksum = crc32(data);
+      const entryOffset = localOffset;
+      const localHeader = new Uint8Array(30);
+      const localView = new DataView(localHeader.buffer);
+      localView.setUint32(0, 0x04034B50, true);
+      localView.setUint16(4, 20, true);
+      localView.setUint16(6, 0x0800, true);
+      localView.setUint16(8, 0, true);
+      localView.setUint16(10, dosTime, true);
+      localView.setUint16(12, dosDate, true);
+      localView.setUint32(14, checksum, true);
+      localView.setUint32(18, data.length, true);
+      localView.setUint32(22, data.length, true);
+      localView.setUint16(26, nameBytes.length, true);
+      localView.setUint16(28, 0, true);
+      localParts.push(localHeader, nameBytes, data);
+      localOffset += localHeader.length + nameBytes.length + data.length;
+
+      const centralHeader = new Uint8Array(46);
+      const centralView = new DataView(centralHeader.buffer);
+      centralView.setUint32(0, 0x02014B50, true);
+      centralView.setUint16(4, 20, true);
+      centralView.setUint16(6, 20, true);
+      centralView.setUint16(8, 0x0800, true);
+      centralView.setUint16(10, 0, true);
+      centralView.setUint16(12, dosTime, true);
+      centralView.setUint16(14, dosDate, true);
+      centralView.setUint32(16, checksum, true);
+      centralView.setUint32(20, data.length, true);
+      centralView.setUint32(24, data.length, true);
+      centralView.setUint16(28, nameBytes.length, true);
+      centralView.setUint16(30, 0, true);
+      centralView.setUint16(32, 0, true);
+      centralView.setUint16(34, 0, true);
+      centralView.setUint16(36, 0, true);
+      centralView.setUint32(38, 0, true);
+      centralView.setUint32(42, entryOffset, true);
+      centralParts.push(centralHeader, nameBytes);
+    });
+
+    const centralSize = centralParts.reduce(function (size, part) {
+      return size + part.length;
+    }, 0);
+    if (localOffset > 0xFFFFFFFF || centralSize > 0xFFFFFFFF) {
+      throw new Error('Ukuran arsip melebihi batas ZIP standar');
+    }
+
+    const endRecord = new Uint8Array(22);
+    const endView = new DataView(endRecord.buffer);
+    endView.setUint32(0, 0x06054B50, true);
+    endView.setUint16(4, 0, true);
+    endView.setUint16(6, 0, true);
+    endView.setUint16(8, entries.length, true);
+    endView.setUint16(10, entries.length, true);
+    endView.setUint32(12, centralSize, true);
+    endView.setUint32(16, localOffset, true);
+    endView.setUint16(20, 0, true);
+
+    return new Blob(localParts.concat(centralParts, [endRecord]), {
+      type: 'application/zip'
+    });
+  }
+
+  function downloadBlob(blob, filename) {
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+  }
+
+  function safeZipFilename(filename) {
+    const safeName = String(filename || 'rapor.pdf')
+      .split(/[\\/]/)
+      .pop()
+      .replace(/[<>:"|?*\u0000-\u001F]/g, '_')
+      .trim() || 'rapor';
+    return /\.pdf$/i.test(safeName) ? safeName : safeName + '.pdf';
   }
 
   // ----------------------------------------------------------------
@@ -672,7 +820,7 @@ CETAK RAPOR PAGE
   }
 
   // ----------------------------------------------------------------
-  // DOWNLOAD PDF (1 KELAS - GABUNG)
+  // DOWNLOAD ZIP (1 KELAS)
   // ----------------------------------------------------------------
   async function doDownloadAll() {
     if (!currentKelas || !currentTA || isPdfGenerating) return;
@@ -681,11 +829,15 @@ CETAK RAPOR PAGE
       return;
     }
 
+    const targetClass = currentKelas;
+    const targetTA = currentTA;
+    const students = siswaList.slice();
     const ok = await App.confirmDialog({
-      title: 'Download PDF Massal',
-      message: 'Generate PDF gabungan untuk ' + siswaList.length + ' siswa di kelas ' +
-        currentKelas.nama_kelas + '? Progres pembuatan akan ditampilkan di halaman.',
-      confirmText: 'Ya, Generate',
+      title: 'Download ZIP Rapor Satu Kelas',
+      message: 'Buat PDF untuk ' + students.length + ' siswa di kelas ' +
+        targetClass.nama_kelas + ' lalu unduh dalam satu ZIP? Proses dilakukan satu per satu ' +
+        'dan dapat memerlukan beberapa menit. Jangan tutup atau muat ulang halaman.',
+      confirmText: 'Ya, Buat ZIP',
       type: 'info'
     });
     if (!ok || isPdfGenerating) return;
@@ -694,33 +846,89 @@ CETAK RAPOR PAGE
     updateActionButtons();
     const btn = document.getElementById('btn-download-all');
     const loader = document.getElementById('load-download-all');
-    const progressId = createReportProgressId();
     btn.disabled = true;
     loader.classList.remove('d-none');
     setDownloadProgress(
       'download-all-progress',
       true,
-      'Sedang menggabungkan PDF untuk ' + siswaList.length + ' siswa. Mohon tunggu...'
+      'Menyiapkan PDF untuk ' + students.length + ' siswa...'
     );
-    const stopProgressPolling = startReportProgressPolling(progressId, 'download-all-progress');
 
     try {
-      const res = await App.apiCall('generateAllReportsPDF', {
-        id_kelas: currentKelas.id_kelas,
-        id_tahun_ajaran: currentTA.id_tahun_ajaran,
-        progress_id: progressId
-      });
+      const zipEntries = [];
+      for (let i = 0; i < students.length; i++) {
+        const student = students[i];
+        const studentProgressId = createReportProgressId();
+        const stopProgressPolling = startReportProgressPolling(
+          studentProgressId,
+          'download-all-progress',
+          {
+            total: students.length,
+            completed: i,
+            current: i + 1
+          }
+        );
+        let res;
+        try {
+          res = await App.apiCall('generateReportPDF', {
+            id_siswa: student.id_siswa,
+            id_tahun_ajaran: targetTA.id_tahun_ajaran,
+            progress_id: studentProgressId
+          });
+        } finally {
+          stopProgressPolling();
+        }
 
-      if (res.success && res.data) {
-        App.downloadBase64(res.data.base64, res.data.filename, res.data.mimeType);
-        App.toast.success('PDF gabungan berhasil diunduh (' + siswaList.length + ' siswa)');
-      } else {
-        App.toast.error(res.message || 'Gagal generate PDF gabungan');
+        if (!res || !res.success || !res.data) {
+          throw new Error(
+            'Gagal membuat rapor ' + (i + 1) + ' dari ' + students.length +
+            ' (' + student.nama_lengkap + '): ' +
+            ((res && res.message) || 'respons API tidak valid')
+          );
+        }
+
+        try {
+          const bytes = base64ToPdfBytes(res.data.base64, res.data.size);
+          const prefix = ('000' + (i + 1)).slice(-3);
+          zipEntries.push({
+            filename: prefix + '_' + safeZipFilename(res.data.filename),
+            bytes: bytes
+          });
+        } catch (e) {
+          throw new Error(
+            'PDF siswa ' + (i + 1) + ' (' + student.nama_lengkap +
+            ') tidak valid: ' + e.message
+          );
+        }
       }
+
+      setDownloadProgress(
+        'download-all-progress',
+        true,
+        'Menyusun ZIP untuk ' + students.length + ' PDF...',
+        95
+      );
+      const zipBlob = createZipBlob(zipEntries);
+      const safeClassName = String(targetClass.nama_kelas || 'kelas')
+        .replace(/[<>:"/\\|?*\u0000-\u001F]/g, '_');
+      const today = new Date();
+      const dateStamp = today.getFullYear() + '-' +
+        ('0' + (today.getMonth() + 1)).slice(-2) + '-' +
+        ('0' + today.getDate()).slice(-2);
+      downloadBlob(
+        zipBlob,
+        'Rapor_Kelas_' + safeClassName + '_' + dateStamp + '.zip'
+      );
+      setDownloadProgress(
+        'download-all-progress',
+        true,
+        'ZIP berisi ' + students.length + ' PDF siap diunduh.',
+        100
+      );
+      App.toast.success('ZIP rapor berhasil dibuat (' + students.length + ' siswa)');
     } catch (e) {
-      App.toast.error(e.message || 'Gagal generate PDF gabungan');
+      App.toast.error(e.message || 'Gagal membuat ZIP rapor');
     } finally {
-      stopProgressPolling();
       loader.classList.add('d-none');
       setDownloadProgress('download-all-progress', false);
       isPdfGenerating = false;
