@@ -256,59 +256,65 @@ async function initDashboardPage() {
 
   const roles = App.session.getRoles();
   let anyLoaded = false;
+  let dashboardRequestError = '';
 
   try {
     // ============ ADMIN ============
     if (roles.indexOf('admin') !== -1) {
-      const res = await App.apiCall('getDashboardAdmin', {});
+      const res = await App.apiCall('getDashboardAdmin', {}, undefined, 45000);
       if (res.success) {
         renderAdmin(res.data);
         document.getElementById('sec-admin').style.display = 'block';
         anyLoaded = true;
       } else {
         console.error('getDashboardAdmin error:', res.message);
+        dashboardRequestError = res.message || 'Data dashboard administrator tidak dapat dimuat.';
       }
     }
 
     // ============ GURU MAPEL ============
     if (roles.indexOf('guru_mapel') !== -1) {
-      const res = await App.apiCall('getDashboardGuru', {});
+      const res = await App.apiCall('getDashboardGuru', {}, undefined, 45000);
       if (res.success) {
         renderGuru(res.data);
         document.getElementById('sec-guru').style.display = 'block';
         anyLoaded = true;
       } else {
         console.error('getDashboardGuru error:', res.message);
+        dashboardRequestError = res.message || 'Data dashboard guru tidak dapat dimuat.';
       }
     }
 
     // ============ WALI KELAS ============
     if (roles.indexOf('wali_kelas') !== -1) {
-      const res = await App.apiCall('getDashboardWaliKelas', {});
+      const res = await App.apiCall('getDashboardWaliKelas', {}, undefined, 45000);
       if (res.success) {
         renderWali(res.data);
         document.getElementById('sec-wali').style.display = 'block';
         anyLoaded = true;
       } else {
         console.error('getDashboardWaliKelas error:', res.message);
+        dashboardRequestError = res.message || 'Data dashboard wali kelas tidak dapat dimuat.';
       }
     }
 
     // ============ KEPSEK ============
     if (roles.indexOf('kepala_sekolah') !== -1) {
-      const res = await App.apiCall('getDashboardKepsek', {});
+      const res = await App.apiCall('getDashboardKepsek', {}, undefined, 45000);
       if (res.success) {
         renderKepsek(res.data);
         document.getElementById('sec-kepsek').style.display = 'block';
         anyLoaded = true;
       } else {
         console.error('getDashboardKepsek error:', res.message);
+        dashboardRequestError = res.message || 'Data dashboard kepala sekolah tidak dapat dimuat.';
       }
     }
 
     // Kalau tidak ada role yang match
     if (!anyLoaded) {
-      elErrorMsg.textContent = 'Akun Anda tidak memiliki role dashboard yang dikenali. Roles: ' + roles.join(', ');
+      elErrorMsg.textContent = dashboardRequestError ||
+        ('Akun Anda tidak memiliki role dashboard yang dikenali. Roles: ' + roles.join(', '));
       elError.style.display = 'block';
       elLoading.style.display = 'none';
       return;

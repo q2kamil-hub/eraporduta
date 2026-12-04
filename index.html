@@ -168,7 +168,12 @@
         btn.disabled = true;
         loader.classList.remove('d-none');
 
-        const res = await App.apiCall('login', { username, password });
+        const res = await App.apiCall(
+          'login',
+          { username, password },
+          undefined,
+          60000
+        );
 
         btn.disabled = false;
         loader.classList.add('d-none');

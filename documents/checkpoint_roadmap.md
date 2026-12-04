@@ -1470,3 +1470,31 @@ Status: Code.js telah dideploy; uji ZIP oleh pengguna berhasil
 1. Pertimbangkan fitur lanjutkan/coba ulang unduhan jika proses panjang terputus.
 2. Pantau apakah dokumen `TEMP_RAPOR_*` dibersihkan dengan benar, terutama setelah kegagalan pembuatan PDF.
 ===== AKHIR KONTEN CHECKPOINT #17 =====
+
+===== KONTEN CHECKPOINT #18 =====
+Checkpoint #18 — Penanganan UI Saat API Lambat
+Tanggal: 2026-12-04
+Status: Perubahan lokal selesai; perlu deploy dan verifikasi pengguna
+
+1. Temuan
+- Uji browser berhasil login sebagai administrator; setelah menunggu, dashboard dan data tampil.
+- Saat lambat, tampilan awal memperlihatkan shell tanpa nama/menu karena aplikasi menunggu verifikasi sesi dan request awal.
+- Durasi request yang terekam pada uji berhasil: login sekitar 5,8 detik, pemeriksaan sesi 2,2 detik, versi 1,7 detik, dan dashboard 6,5 detik.
+- Ping GET Apps Script merespons sekitar 2–4 detik. Ini tidak membuktikan fair usage sebagai penyebab.
+
+2. Perubahan
+- Login diberi batas tunggu 60 detik; jika lewat, tombol kembali aktif dan pengguna mendapat pesan yang meminta mencoba lagi.
+- Verifikasi sesi saat startup dibatasi 30 detik. Selama pemeriksaan, halaman menampilkan status; jika gagal, halaman menampilkan pesan dan tombol `Coba lagi`.
+- Pengecekan versi dan maintenance dibatasi masing-masing 15 detik.
+- Request dashboard dibatasi 45 detik dan menampilkan pesan kegagalan dengan opsi coba lagi, bukan indikator loading tanpa akhir.
+- `apiCall` tidak diberi timeout global agar request lain yang memang lama, termasuk PDF, tidak terpotong.
+
+3. Validasi
+- Sintaks `app.js`, skrip inline `index.html`, dan skrip `pages/dashboard.html` lulus pemeriksaan Node.js.
+- Mock membuktikan timeout menghasilkan error UI yang eksplisit dan request tanpa timeout eksplisit tetap mengikuti perilaku lama.
+- Login nyata berhasil dan konten dashboard tampil setelah request backend selesai.
+
+4. Langkah Berikutnya
+1. Deploy `app.js`, `index.html`, dan `pages/dashboard.html`.
+2. Jika backend lambat lagi, pastikan UI pulih dengan pesan timeout dan tombol coba lagi.
+===== AKHIR KONTEN CHECKPOINT #18 =====

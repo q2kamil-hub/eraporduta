@@ -44,19 +44,27 @@
   // ==================================================================
   // API CLIENT
   // ==================================================================
-  async function apiCall(action, payload, tokenOverride) {
+  async function apiCall(action, payload, tokenOverride, timeoutMs) {
     const body = {
       action: action,
       token: tokenOverride !== undefined ? tokenOverride : (state.token || ''),
       payload: payload || {}
     };
+    const controller = timeoutMs > 0 ? new AbortController() : null;
+    let timeoutId = null;
+    if (controller) {
+      timeoutId = window.setTimeout(function () {
+        controller.abort();
+      }, timeoutMs);
+    }
 
     try {
       const res = await fetch(CONFIG.API_URL, {
         method: 'POST',
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
         body: JSON.stringify(body),
-        redirect: 'follow'
+        redirect: 'follow',
+        signal: controller ? controller.signal : undefined
       });
       const text = await res.text();
       try {
@@ -71,7 +79,16 @@
         return { success: false, message: 'Response bukan JSON: ' + text.substring(0, 100) };
       }
     } catch (err) {
+      if (err.name === 'AbortError') {
+        return {
+          success: false,
+          timedOut: true,
+          message: 'Permintaan ke server melewati batas waktu. Periksa koneksi lalu coba lagi.'
+        };
+      }
       return { success: false, message: 'Network error: ' + err.message };
+    } finally {
+      if (timeoutId !== null) window.clearTimeout(timeoutId);
     }
   }
 
@@ -799,7 +816,7 @@
   async function checkAppVersionAndMaintenance() {
     // 1. Cek version
     try {
-      const versionRes = await apiCall('getAppVersion', {});
+      const versionRes = await apiCall('getAppVersion', {}, undefined, 15000);
       if (versionRes.success) {
         const currentVersion = versionRes.data.version;
         const storedVersion = localStorage.getItem('erapor_app_version');
@@ -818,7 +835,12 @@
     // 2. Cek maintenance (hanya jika sudah login dan bukan admin)
     if (state.token && !session.hasRole('admin')) {
       try {
-        const maintRes = await apiCall('getMaintenanceStatus', {});
+        const maintRes = await apiCall(
+          'getMaintenanceStatus',
+          {},
+          undefined,
+          15000
+        );
         if (maintRes.success && maintRes.data.maintenance) {
           // Redirect ke halaman maintenance
           if (window.location.hash !== '#/maintenance') {
@@ -834,8 +856,20 @@
   async function initApp() {
     const tokenAtStartup = state.token;
     if (!tokenAtStartup) return;
-    const sessionRes = await apiCall('checkSession', {});
+    const container = qs('#page-content');
+    if (container) {
+      container.innerHTML =
+        '<div class="text-center" style="padding:60px;">' +
+        '<div class="loading loading-dark" style="width:32px;height:32px;border-width:3px;"></div>' +
+        '<p class="text-muted mt-3">Memeriksa sesi dan menyiapkan aplikasi...</p></div>';
+    }
+
+    const sessionRes = await apiCall('checkSession', {}, undefined, 30000);
     if (!state.token || state.token !== tokenAtStartup) return;
+    if (!sessionRes.success) {
+      renderStartupError(sessionRes.message);
+      return;
+    }
     if (sessionRes.success && sessionRes.data && sessionRes.data.expires_at) {
       const expiresAt = Number(sessionRes.data.expires_at);
       if (Number.isFinite(expiresAt) && expiresAt > 0) {
@@ -905,6 +939,20 @@
     const page = getPageFromHash();
     state.activePage = page;
     await loadPage(page);
+  }
+
+  function renderStartupError(message) {
+    const container = qs('#page-content');
+    if (!container) return;
+    container.innerHTML =
+      '<div class="card"><div class="card-body text-center" style="padding:40px;">' +
+      '<p class="text-danger mb-2"><strong>Aplikasi belum dapat disiapkan</strong></p>' +
+      '<p class="text-sm text-muted">' + escapeHtml(message || 'Sesi belum dapat diverifikasi.') + '</p>' +
+      '<button class="btn btn-primary mt-3" id="btn-retry-app-startup" type="button">Coba lagi</button>' +
+      '</div></div>';
+    qs('#btn-retry-app-startup').addEventListener('click', function () {
+      initApp();
+    });
   }
 
   // ==================================================================
