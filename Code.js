@@ -1108,7 +1108,7 @@ function seedAdmin() {
 // ====================================================================
 
 function handleGetAppVersion() {
-  const version = PropertiesService.getScriptProperties().getProperty('APP_VERSION') || '1.0.0';
+  const version = PropertiesService.getScriptProperties().getProperty('APP_VERSION') || '1.1.7';
   return ok({ version: version }, 'OK');
 }
 
@@ -4120,6 +4120,99 @@ function handleGetGradeSaveProgress(token, payload) {
   return ok(progress, 'OK');
 }
 
+function _descriptionSaveProgressKey(progressId) {
+  const id = String(progressId || '');
+  if (!/^[A-Za-z0-9_-]{8,80}$/.test(id)) return '';
+  return 'DESCRIPTION_SAVE_PROGRESS_' + id;
+}
+
+function _setDescriptionSaveProgress(progressId, ownerId, current, total, status, message, lastResult) {
+  const key = _descriptionSaveProgressKey(progressId);
+  if (!key) throw new Error('progress_id deskripsi tidak valid');
+  const progress = {
+    owner_id: ownerId || '',
+    current: current,
+    total: total,
+    progress: total > 0 ? Math.round((current / total) * 100) : 100,
+    status: status,
+    message: message
+  };
+  if (lastResult) progress.last_result = lastResult;
+  CacheService.getScriptCache().put(key, JSON.stringify(progress), 600);
+}
+
+function _beginDescriptionSaveProgress(progressId, ownerId, total) {
+  const key = _descriptionSaveProgressKey(progressId);
+  if (!key) throw new Error('progress_id deskripsi tidak valid');
+  const cache = CacheService.getScriptCache();
+  const cached = cache.get(key);
+  if (!cached) {
+    _setDescriptionSaveProgress(
+      progressId, ownerId, 0, total, 'processing',
+      'Menyiapkan penyimpanan deskripsi...'
+    );
+    return;
+  }
+
+  const progress = JSON.parse(cached);
+  if (progress.owner_id && progress.owner_id !== ownerId) {
+    throw new Error('Akses progres simpan deskripsi ditolak');
+  }
+  if (Number(progress.total) !== total || progress.status === 'completed') {
+    throw new Error('progress_id deskripsi sudah digunakan atau tidak sesuai');
+  }
+  const current = Math.max(0, Number(progress.current) || 0);
+  _setDescriptionSaveProgress(
+    progressId, ownerId, current, total, 'processing',
+    'Menyimpan deskripsi ' + Math.min(current + 1, total) + ' dari ' + total + '...'
+  );
+}
+
+function _advanceDescriptionSaveProgress(progressId, ownerId, total, success, message) {
+  const key = _descriptionSaveProgressKey(progressId);
+  if (!key) throw new Error('progress_id deskripsi tidak valid');
+  const cached = CacheService.getScriptCache().get(key);
+  if (!cached) throw new Error('Progres simpan deskripsi tidak ditemukan');
+  const progress = JSON.parse(cached);
+  if (progress.owner_id && progress.owner_id !== ownerId) {
+    throw new Error('Akses progres simpan deskripsi ditolak');
+  }
+  const current = Math.min(total, Math.max(0, Number(progress.current) || 0) + 1);
+  const status = current >= total ? 'completed' : 'processing';
+  _setDescriptionSaveProgress(
+    progressId, ownerId, current, total, status,
+    message || (success
+      ? 'Deskripsi tersimpan ' + current + ' dari ' + total
+      : 'Gagal menyimpan deskripsi ' + current + ' dari ' + total),
+    { success: success, message: message || '' }
+  );
+}
+
+function handleGetDescriptionSaveProgress(token, payload) {
+  const session = requireAuth(token);
+  payload = payload || {};
+  const key = _descriptionSaveProgressKey(payload.progress_id);
+  if (!key) return fail('progress_id deskripsi tidak valid');
+
+  const cached = CacheService.getScriptCache().get(key);
+  if (!cached) {
+    return ok({
+      current: 0,
+      total: 0,
+      progress: 0,
+      status: 'pending',
+      message: 'Menunggu proses dimulai...'
+    }, 'OK');
+  }
+
+  const progress = JSON.parse(cached);
+  if (progress.owner_id && progress.owner_id !== session.id_guru) {
+    return fail('Akses progres simpan deskripsi ditolak');
+  }
+  delete progress.owner_id;
+  return ok(progress, 'OK');
+}
+
 function handleSaveGrade(token, payload) {
   const session = requireAuth(token);
   payload = payload || {};
@@ -4371,34 +4464,81 @@ function handleGenerateDescription(token, payload) {
 function handleSaveDescription(token, payload) {
   const session = requireAuth(token);
   payload = payload || {};
-  if (!payload.id_nilai) return fail('id_nilai wajib diisi');
-  if (payload.deskripsi === undefined) return fail('deskripsi wajib diisi');
-
-  const ss = getTransaksiSS();
-  const nilaiFound = findRowByField(ss, 'nilai_akademik', 'id_nilai', payload.id_nilai);
-  if (!nilaiFound) return fail('Nilai tidak ditemukan');
-  if (String(nilaiFound.data.status) === 'Final') {
-    return fail('Nilai sudah Final. Reopen dulu untuk ubah deskripsi.');
+  const progressId = String(payload.progress_id || '');
+  let progressTotal = 0;
+  if (progressId) {
+    if (!_descriptionSaveProgressKey(progressId)) {
+      return fail('progress_id deskripsi tidak valid');
+    }
+    progressTotal = Number(payload.progress_total);
+    if (!Number.isInteger(progressTotal) || progressTotal < 1) {
+      return fail('progress_total deskripsi tidak valid');
+    }
+    try {
+      _beginDescriptionSaveProgress(progressId, session.id_guru, progressTotal);
+    } catch (e) {
+      return fail(e.message || 'Gagal memulai progres simpan deskripsi');
+    }
+  } else if (payload.progress_total !== undefined) {
+    return fail('progress_id deskripsi wajib diisi bersama progress_total');
   }
-  _ensureCanManageNilai(session, nilaiFound.data.id_pembelajaran);
 
-  const existing = getSheetData(ss, 'deskripsi_rapor').find(function (d) {
-    return d.id_nilai === payload.id_nilai;
-  });
-  if (existing) {
-    updateRowByField(ss, 'deskripsi_rapor', 'id_deskripsi', existing.id_deskripsi,
-      { deskripsi: payload.deskripsi });
-    return ok({ id_deskripsi: existing.id_deskripsi, deskripsi: payload.deskripsi },
-      'Deskripsi diperbarui');
-  } else {
-    const row = {
-      id_deskripsi: generateId('DSK'),
-      id_nilai: payload.id_nilai,
-      deskripsi: payload.deskripsi
-    };
-    appendRow(ss, 'deskripsi_rapor', row);
-    return ok(row, 'Deskripsi disimpan');
+  function failWithProgress(message) {
+    if (progressId) {
+      _advanceDescriptionSaveProgress(
+        progressId, session.id_guru, progressTotal, false, message
+      );
+    }
+    return fail(message);
   }
+
+  let result;
+  try {
+    if (!payload.id_nilai) return failWithProgress('id_nilai wajib diisi');
+    if (payload.deskripsi === undefined) return failWithProgress('deskripsi wajib diisi');
+
+    const ss = getTransaksiSS();
+    const nilaiFound = findRowByField(ss, 'nilai_akademik', 'id_nilai', payload.id_nilai);
+    if (!nilaiFound) return failWithProgress('Nilai tidak ditemukan');
+    if (String(nilaiFound.data.status) === 'Final') {
+      return failWithProgress('Nilai sudah Final. Reopen dulu untuk ubah deskripsi.');
+    }
+    _ensureCanManageNilai(session, nilaiFound.data.id_pembelajaran);
+
+    const existing = getSheetData(ss, 'deskripsi_rapor').find(function (d) {
+      return d.id_nilai === payload.id_nilai;
+    });
+    if (existing) {
+      updateRowByField(ss, 'deskripsi_rapor', 'id_deskripsi', existing.id_deskripsi,
+        { deskripsi: payload.deskripsi });
+      result = ok({ id_deskripsi: existing.id_deskripsi, deskripsi: payload.deskripsi },
+        'Deskripsi diperbarui');
+    } else {
+      const row = {
+        id_deskripsi: generateId('DSK'),
+        id_nilai: payload.id_nilai,
+        deskripsi: payload.deskripsi
+      };
+      appendRow(ss, 'deskripsi_rapor', row);
+      result = ok(row, 'Deskripsi disimpan');
+    }
+  } catch (e) {
+    if (progressId) {
+      _advanceDescriptionSaveProgress(
+        progressId, session.id_guru, progressTotal, false,
+        e.message || String(e)
+      );
+    }
+    return fail(e.message || 'Gagal menyimpan deskripsi');
+  }
+
+  if (progressId) {
+    _advanceDescriptionSaveProgress(
+      progressId, session.id_guru, progressTotal, true,
+      'Deskripsi tersimpan'
+    );
+  }
+  return result;
 }
 
 function handleFinalizeGrade(token, payload) {
@@ -9605,6 +9745,7 @@ function doPost(e) {
       case 'getGrades':            result = handleGetGrades(token, payload); break;
       case 'saveGrade':            result = handleSaveGrade(token, payload); break;
       case 'getGradeSaveProgress':  result = handleGetGradeSaveProgress(token, payload); break;
+      case 'getDescriptionSaveProgress': result = handleGetDescriptionSaveProgress(token, payload); break;
       case 'saveAchievementTP':    result = handleSaveAchievementTP(token, payload); break;
       case 'saveUnfinishedTP':     result = handleSaveUnfinishedTP(token, payload); break;
       case 'saveCapaianTP':        result = handleSaveCapaianTP(token, payload); break;

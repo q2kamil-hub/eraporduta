@@ -498,6 +498,22 @@ body.sidebar-collapsed .btn-sidebar-toggle {
   gap: 8px;
 }
 
+.card-header.nilai-card-header {
+  align-items: flex-start;
+  flex-direction: column;
+}
+
+.card-header.nilai-card-header .card-actions {
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-start;
+}
+
+.nilai-flow-separator {
+  color: #6b7280;
+  font-weight: 600;
+}
+
 .card-body {
   padding: 18px;
 }
