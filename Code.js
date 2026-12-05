@@ -1109,7 +1109,11 @@ function seedAdmin() {
 
 function handleGetAppVersion() {
   const version = PropertiesService.getScriptProperties().getProperty('APP_VERSION') || '1.1.7';
-  return ok({ version: version }, 'OK');
+  const activeYear = _getActiveAcademicYear();
+  return ok({
+    version: version,
+    tahun_ajaran: activeYear ? String(activeYear.tahun_ajaran || '') : ''
+  }, 'OK');
 }
 
 function handleGetMaintenanceStatus() {

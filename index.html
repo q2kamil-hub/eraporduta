@@ -18,10 +18,10 @@
   <!-- ==================== LOGIN VIEW ==================== -->
   <div id="login-view" class="login-page" style="display:none;">
     <div class="login-card">
-      <div class="login-logo">E</div>
+      <img class="login-logo" src="./Logo_Duta.png" alt="Logo SMPN 2 Talegong">
       <h1 class="login-title">E-RAPOR</h1>
       <p class="login-subtitle">SMPN 2 Talegong</p>
-            <p class="login-year" id="login-ta-display">Sistem Informasi Akademik</p>
+      <p class="login-year" id="login-ta-display">Memuat Tahun Ajaran...</p>
 
       <form id="login-form" class="login-form">
         <div class="form-group">
@@ -72,14 +72,12 @@
           <div class="app-name">E-RAPOR</div>
           <div class="app-subtitle">SMPN 2 Talegong</div>
         </div>
-        <button class="btn-sidebar-toggle" id="btn-sidebar-collapse"
-                aria-label="Toggle sidebar" data-tooltip="Sembunyikan menu">‹</button>
       </div>
       <nav class="sidebar-nav" id="sidebar-nav">
         <!-- Menu akan di-render oleh app.js -->
       </nav>
       <div class="sidebar-footer">
-        <div>v1.0.0</div>
+        <div id="app-version">Memuat versi...</div>
         <div style="margin-top: 6px; font-size: 0.65rem; opacity: 0.7; line-height: 1.3;">
           Dev: Kiki Husni Kamil, S.Pd.,Gr.
        .
@@ -91,7 +89,8 @@
     <main class="main-content">
       <!-- TOPBAR -->
       <header class="topbar">
-        <button class="btn-toggle-sidebar" id="btn-toggle-sidebar" aria-label="Toggle Sidebar">☰</button>
+        <button class="btn-toggle-sidebar" id="btn-toggle-sidebar" aria-label="Sembunyikan menu"
+                aria-controls="sidebar" aria-expanded="true">☰</button>
         <div class="page-title" id="page-title">Dashboard</div>
         
         <!-- ===== TOGGLE MAINTENANCE (Admin Only) ===== -->
@@ -135,6 +134,7 @@
       } else {
         showLoginPage();
       }
+      loadPublicAppInfo();
 
       try {
         if (window.sessionStorage.getItem('erapor_session_expired') === '1') {
@@ -192,6 +192,29 @@
         }
       });
     });
+
+    async function loadPublicAppInfo() {
+      const yearEl = document.getElementById('login-ta-display');
+      if (yearEl) yearEl.textContent = 'Memuat Tahun Ajaran...';
+      try {
+        const res = await App.apiCall('getAppVersion', {}, '', 15000);
+        if (!res.success || !res.data) {
+          throw new Error(res.message || 'Respons informasi aplikasi tidak valid.');
+        }
+        const versionEl = document.getElementById('app-version');
+        if (versionEl && res.data.version) {
+          versionEl.textContent = 'v' + res.data.version;
+        }
+        if (yearEl) {
+          yearEl.textContent = res.data.tahun_ajaran
+            ? 'Tahun Ajaran ' + res.data.tahun_ajaran
+            : 'Tahun Ajaran belum ditetapkan';
+        }
+      } catch (e) {
+        if (yearEl) yearEl.textContent = 'Tahun Ajaran tidak dapat dimuat';
+        console.warn('Gagal memuat informasi tahun ajaran dan versi:', e.message);
+      }
+    }
 
     function showLoginPage() {
       document.getElementById('login-view').style.display = 'flex';

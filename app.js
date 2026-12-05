@@ -807,7 +807,19 @@
     }
     // Close sidebar di mobile
     const sidebar = qs('#sidebar');
-    if (sidebar) sidebar.classList.remove('open');
+    if (sidebar) {
+      sidebar.classList.remove('open');
+      const toggleBtn = qs('#btn-toggle-sidebar');
+      const topbar = qs('.topbar');
+      const isMobile = window.matchMedia
+        ? window.matchMedia('(max-width: 768px)').matches
+        : window.innerWidth <= 768;
+      if (toggleBtn && isMobile) {
+        toggleBtn.setAttribute('aria-expanded', 'false');
+        toggleBtn.setAttribute('aria-label', 'Tampilkan menu');
+      }
+      if (topbar) topbar.classList.remove('sidebar-menu-open');
+    }
   }
 
   // ==================================================================
@@ -819,6 +831,8 @@
       const versionRes = await apiCall('getAppVersion', {}, undefined, 15000);
       if (versionRes.success) {
         const currentVersion = versionRes.data.version;
+        const versionLabel = qs('#app-version');
+        if (versionLabel && currentVersion) versionLabel.textContent = 'v' + currentVersion;
         const storedVersion = localStorage.getItem('erapor_app_version');
         if (storedVersion && storedVersion !== currentVersion) {
           localStorage.setItem('erapor_app_version', currentVersion);
@@ -888,11 +902,15 @@
     // Restore sidebar collapse state
     if (localStorage.getItem('erapor_sidebar_collapsed') === '1') {
       document.body.classList.add('sidebar-collapsed');
-      const btn = qs('#btn-sidebar-collapse');
-      if (btn) {
-        btn.textContent = '›';
-        btn.setAttribute('data-tooltip', 'Tampilkan menu');
-      }
+    }
+    const sidebarToggle = qs('#btn-toggle-sidebar');
+    if (sidebarToggle) {
+      const isMobile = window.matchMedia
+        ? window.matchMedia('(max-width: 768px)').matches
+        : window.innerWidth <= 768;
+      const isExpanded = !isMobile && !document.body.classList.contains('sidebar-collapsed');
+      sidebarToggle.setAttribute('aria-expanded', String(isExpanded));
+      sidebarToggle.setAttribute('aria-label', isExpanded ? 'Sembunyikan menu' : 'Tampilkan menu');
     }
     
     if (user) {
@@ -959,23 +977,28 @@
   // BIND GLOBAL EVENTS (dipanggil dari index.html)
   // ==================================================================
   function bindGlobalEvents() {
-    // Toggle sidebar mobile
+    // Satu tombol untuk collapse desktop dan buka/tutup drawer mobile.
     const toggleBtn = qs('#btn-toggle-sidebar');
     if (toggleBtn) {
       toggleBtn.addEventListener('click', function () {
         const sidebar = qs('#sidebar');
-        if (sidebar) sidebar.classList.toggle('open');
-      });
-    }
-    // Toggle sidebar collapse (desktop)
-    const collapseBtn = qs('#btn-sidebar-collapse');
-    if (collapseBtn) {
-      collapseBtn.addEventListener('click', function () {
-        const isCollapsed = document.body.classList.toggle('sidebar-collapsed');
-        localStorage.setItem('erapor_sidebar_collapsed', isCollapsed ? '1' : '0');
-        // Update ikon & tooltip
-        collapseBtn.textContent = isCollapsed ? '›' : '‹';
-        collapseBtn.setAttribute('data-tooltip', isCollapsed ? 'Tampilkan menu' : 'Sembunyikan menu');
+        const topbar = qs('.topbar');
+        const isMobile = window.matchMedia
+          ? window.matchMedia('(max-width: 768px)').matches
+          : window.innerWidth <= 768;
+        if (sidebar && isMobile) {
+          const isOpen = sidebar.classList.toggle('open');
+          if (topbar) topbar.classList.toggle('sidebar-menu-open', isOpen);
+          toggleBtn.setAttribute('aria-expanded', String(isOpen));
+          toggleBtn.setAttribute('aria-label', isOpen ? 'Sembunyikan menu' : 'Tampilkan menu');
+        } else if (sidebar) {
+          sidebar.classList.remove('open');
+          if (topbar) topbar.classList.remove('sidebar-menu-open');
+          const isCollapsed = document.body.classList.toggle('sidebar-collapsed');
+          localStorage.setItem('erapor_sidebar_collapsed', isCollapsed ? '1' : '0');
+          toggleBtn.setAttribute('aria-label', isCollapsed ? 'Tampilkan menu' : 'Sembunyikan menu');
+          toggleBtn.setAttribute('aria-expanded', String(!isCollapsed));
+        }
       });
     }
     // User dropdown
