@@ -961,6 +961,25 @@ select.form-control {
   padding: 36px 32px;
 }
 
+.login-logo-glow {
+  position: relative;
+  isolation: isolate;
+  width: 84px;
+  height: 84px;
+  margin: 0 auto 16px;
+}
+
+.login-logo-glow::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: -12px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 196, 54, 0.78) 0%, rgba(255, 196, 54, 0.32) 42%, rgba(255, 196, 54, 0) 72%);
+  filter: blur(8px);
+  animation: loginLogoGlow 2.8s ease-in-out infinite;
+}
+
 .login-logo {
   display: block;
   width: 84px;
@@ -968,19 +987,18 @@ select.form-control {
   object-fit: contain;
   background: #fff;
   border-radius: 10px;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.14);
-  margin: 0 auto 16px;
-  animation: loginLogoFloat 3s ease-in-out infinite;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
 }
 
-@keyframes loginLogoFloat {
-  0%, 100% { transform: translateY(0); }
-  50% { transform: translateY(-5px); }
+@keyframes loginLogoGlow {
+  0%, 100% { opacity: 0.55; transform: scale(0.94); }
+  50% { opacity: 1; transform: scale(1.08); }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .login-logo {
+  .login-logo-glow::before {
     animation: none;
+    opacity: 0.75;
   }
 }
 
