@@ -1,0 +1,327 @@
+<div data-init="initMonitoringDeskripsiPage">
+  <div class="page-header">
+    <div>
+      <h2>Monitoring Deskripsi</h2>
+      <div class="subtitle">Daftar deskripsi rapor siswa beserta status penyelesaiannya (Read Only)</div>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="card-body">
+      <div class="form-row-3">
+        <div class="form-group" id="md-wrap-filter-ta" style="display:none;">
+          <label class="form-label">Tahun Ajaran</label>
+          <select id="md-filter-ta" class="form-control">
+            <option value="">Memuat...</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label">Kelas <span class="required">*</span></label>
+          <select id="md-filter-kelas" class="form-control">
+            <option value="">Memuat...</option>
+          </select>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="md-filter-status">Status Deskripsi</label>
+          <select id="md-filter-status" class="form-control">
+            <option value="">Semua Status</option>
+            <option value="Draft">Draft</option>
+            <option value="Final">Final</option>
+          </select>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card" id="md-card-info" style="display:none;">
+    <div class="card-body">
+      <div class="d-flex gap-4 flex-wrap">
+        <div>
+          <div class="text-sm text-muted">Kelas</div>
+          <div class="text-lg text-bold" id="md-info-kelas">-</div>
+        </div>
+        <div>
+          <div class="text-sm text-muted">Tahun Ajaran</div>
+          <div class="text-lg text-bold" id="md-info-ta">-</div>
+        </div>
+        <div>
+          <div class="text-sm text-muted">Siswa dengan Deskripsi</div>
+          <div class="text-lg text-bold" id="md-info-siswa">0</div>
+        </div>
+        <div>
+          <div class="text-sm text-muted">Deskripsi Draft</div>
+          <div class="text-lg text-bold" id="md-info-draft">0</div>
+        </div>
+        <div>
+          <div class="text-sm text-muted">Deskripsi Final</div>
+          <div class="text-lg text-bold" id="md-info-final">0</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="card" id="md-card-table" style="display:none;">
+    <div class="card-body">
+      <div id="md-loading" class="text-center" style="padding:40px;">
+        <div class="loading loading-dark" style="width:24px;height:24px;border-width:2px;"></div>
+      </div>
+      <div id="md-table-wrap" class="table-wrapper" style="display:none;">
+        <table class="table">
+          <thead>
+            <tr>
+              <th style="width:50px;">No</th>
+              <th style="min-width:180px;">Nama Siswa</th>
+              <th style="min-width:140px;">Mata Pelajaran</th>
+              <th>Deskripsi Rapor</th>
+              <th style="width:100px;" class="text-center">Status</th>
+            </tr>
+          </thead>
+          <tbody id="md-tbody"></tbody>
+        </table>
+      </div>
+      <div id="md-empty" style="display:none;" class="table-empty">
+        Belum ada deskripsi rapor yang terisi untuk kelas ini.
+      </div>
+    </div>
+  </div>
+
+  <div class="card" id="md-card-empty-state" style="display:none;">
+    <div class="card-body text-center" style="padding:40px;">
+      <p class="text-muted mb-2">Belum ada kelas yang dapat Anda pantau.</p>
+      <p class="text-sm text-muted">Wali kelas hanya dapat memantau kelas yang diampunya.</p>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  let allClasses = [];
+  let allTA = [];
+  let currentKelas = null;
+  let currentTA = null;
+  let isAdminOrKepsek = false;
+  let monitoringData = null;
+
+  window.initMonitoringDeskripsiPage = async function () {
+    isAdminOrKepsek = App.session.hasRole('admin') || App.session.hasRole('kepala_sekolah');
+    document.getElementById('md-filter-ta').addEventListener('change', onTaChange);
+    document.getElementById('md-filter-kelas').addEventListener('change', onKelasChange);
+    document.getElementById('md-filter-status').addEventListener('change', function () {
+      if (monitoringData) renderMonitoring(monitoringData);
+    });
+    const referencesLoaded = await loadReferences();
+    if (!referencesLoaded) return;
+    await initDefaultSelection();
+  };
+
+  async function loadReferences() {
+    const [resTA, resKelas] = await Promise.all([
+      App.apiCall('getAcademicYears', {}),
+      App.apiCall('getClasses', { includeInactive: false })
+    ]);
+
+    if (!resTA.success) {
+      App.toast.error('Gagal memuat tahun ajaran: ' + resTA.message);
+      return false;
+    }
+    if (!resKelas.success) {
+      App.toast.error('Gagal memuat kelas: ' + resKelas.message);
+      return false;
+    }
+
+    allTA = resTA.data || [];
+    allClasses = resKelas.data || [];
+    populateTADropdown();
+    return true;
+  }
+
+  function populateTADropdown() {
+    if (!isAdminOrKepsek) return;
+    const sel = document.getElementById('md-filter-ta');
+    document.getElementById('md-wrap-filter-ta').style.display = 'block';
+    sel.innerHTML = '';
+    let activeTa = null;
+    allTA.forEach(function (ta) {
+      const isActive = String(ta.aktif).toUpperCase() === 'TRUE';
+      if (isActive) activeTa = ta;
+      const option = document.createElement('option');
+      option.value = ta.id_tahun_ajaran;
+      option.textContent = ta.tahun_ajaran + ' - ' + ta.semester + (isActive ? ' (Aktif)' : '');
+      sel.appendChild(option);
+    });
+    if (activeTa) sel.value = activeTa.id_tahun_ajaran;
+  }
+
+  async function initDefaultSelection() {
+    if (isAdminOrKepsek) {
+      const taSelect = document.getElementById('md-filter-ta');
+      if (taSelect.value) {
+        currentTA = allTA.find(function (ta) {
+          return String(ta.id_tahun_ajaran) === String(taSelect.value);
+        });
+      }
+      populateClasses(allClasses);
+      return;
+    }
+
+    const res = await App.apiCall('getMyHomeroomClass', {});
+    if (!res.success) {
+      App.toast.error('Gagal memuat kelas wali: ' + res.message);
+      return;
+    }
+    const homeroomClasses = res.data || [];
+    if (homeroomClasses.length === 0) {
+      document.getElementById('md-card-empty-state').style.display = 'block';
+      return;
+    }
+
+    populateClasses(homeroomClasses);
+    currentTA = allTA.find(function (ta) { return String(ta.aktif).toUpperCase() === 'TRUE'; });
+    // Wali kelas hanya melihat kelas yang dipetakan kepadanya; pilih kelas pertama otomatis.
+    document.getElementById('md-filter-kelas').value = homeroomClasses[0].id_kelas;
+    onKelasChange();
+  }
+
+  function populateClasses(classes) {
+    const select = document.getElementById('md-filter-kelas');
+    select.innerHTML = '<option value="">- Pilih Kelas -</option>';
+    classes.forEach(function (kelas) {
+      const option = document.createElement('option');
+      option.value = kelas.id_kelas;
+      option.textContent = kelas.nama_kelas;
+      select.appendChild(option);
+    });
+  }
+
+  function onTaChange() {
+    const selectedId = document.getElementById('md-filter-ta').value;
+    currentTA = allTA.find(function (ta) {
+      return String(ta.id_tahun_ajaran) === String(selectedId);
+    }) || null;
+    document.getElementById('md-filter-kelas').value = '';
+    clearMonitoring();
+  }
+
+  function onKelasChange() {
+    const selectedId = document.getElementById('md-filter-kelas').value;
+    if (!selectedId) {
+      currentKelas = null;
+      clearMonitoring();
+      return;
+    }
+    currentKelas = allClasses.find(function (kelas) {
+      return String(kelas.id_kelas) === String(selectedId);
+    }) || null;
+    if (!currentKelas && !isAdminOrKepsek) {
+      const select = document.getElementById('md-filter-kelas');
+      currentKelas = { id_kelas: selectedId, nama_kelas: select.options[select.selectedIndex].textContent };
+    }
+    loadMonitoring();
+  }
+
+  function clearMonitoring() {
+    monitoringData = null;
+    document.getElementById('md-card-info').style.display = 'none';
+    document.getElementById('md-card-table').style.display = 'none';
+  }
+
+  async function loadMonitoring() {
+    if (!currentKelas) return;
+    const card = document.getElementById('md-card-table');
+    const loading = document.getElementById('md-loading');
+    const table = document.getElementById('md-table-wrap');
+    const empty = document.getElementById('md-empty');
+    card.style.display = 'block';
+    loading.style.display = 'block';
+    table.style.display = 'none';
+    empty.style.display = 'none';
+    monitoringData = null;
+    document.getElementById('md-card-info').style.display = 'none';
+
+    const payload = { id_kelas: currentKelas.id_kelas };
+    if (currentTA) payload.id_tahun_ajaran = currentTA.id_tahun_ajaran;
+    const res = await App.apiCall('getMonitoringGrades', payload);
+    loading.style.display = 'none';
+    if (!res.success) {
+      App.toast.error('Gagal memuat monitoring deskripsi: ' + res.message);
+      empty.textContent = 'Data monitoring deskripsi gagal dimuat.';
+      empty.style.display = 'block';
+      return;
+    }
+    monitoringData = res.data || {};
+    renderMonitoring(monitoringData);
+  }
+
+  function renderMonitoring(data) {
+    const rows = [];
+    let draftCount = 0;
+    let finalCount = 0;
+    const studentsWithDescription = {};
+    const subjects = data.mapel || [];
+    const statusFilter = document.getElementById('md-filter-status').value;
+
+    (data.siswa || []).forEach(function (student) {
+      (student.nilai_per_mapel || []).forEach(function (grade) {
+        const description = String(grade.deskripsi || '').trim();
+        if (!description) return;
+        const isFinal = String(grade.status) === 'Final';
+        const status = isFinal ? 'Final' : 'Draft';
+        if (statusFilter && status !== statusFilter) return;
+        if (isFinal) finalCount += 1;
+        else draftCount += 1;
+        const subject = subjects.find(function (item) {
+          return String(item.id_mapel) === String(grade.id_mapel);
+        });
+        rows.push({
+          name: student.siswa.nama_lengkap || '',
+          subject: subject ? subject.nama_mapel : grade.singkatan || '-',
+          description: description,
+          status: status,
+          isFinal: isFinal,
+          studentId: student.siswa.id_siswa
+        });
+      });
+    });
+
+    document.getElementById('md-info-kelas').textContent =
+      (data.kelas && data.kelas.nama_kelas) || currentKelas.nama_kelas || '-';
+    document.getElementById('md-info-ta').textContent = currentTA
+      ? currentTA.tahun_ajaran + ' ' + currentTA.semester
+      : '-';
+    rows.forEach(function (row) { studentsWithDescription[row.studentId] = true; });
+    document.getElementById('md-info-siswa').textContent = Object.keys(studentsWithDescription).length;
+    document.getElementById('md-info-draft').textContent = draftCount;
+    document.getElementById('md-info-final').textContent = finalCount;
+    document.getElementById('md-card-info').style.display = 'block';
+
+    const tbody = document.getElementById('md-tbody');
+    const table = document.getElementById('md-table-wrap');
+    const empty = document.getElementById('md-empty');
+    if (rows.length === 0) {
+      table.style.display = 'none';
+      empty.textContent = statusFilter
+        ? 'Belum ada deskripsi rapor berstatus ' + statusFilter + ' untuk kelas ini.'
+        : 'Belum ada deskripsi rapor yang terisi untuk kelas ini.';
+      empty.style.display = 'block';
+      return;
+    }
+
+    tbody.innerHTML = rows.map(function (row, index) {
+      const status = row.isFinal
+        ? '<span class="badge badge-final">Final</span>'
+        : '<span class="badge badge-draft">Draft</span>';
+      return '<tr>' +
+        '<td class="text-center">' + (index + 1) + '</td>' +
+        '<td><b>' + App.escapeHtml(row.name) + '</b></td>' +
+        '<td>' + App.escapeHtml(row.subject) + '</td>' +
+        '<td style="white-space:pre-wrap;">' + App.escapeHtml(row.description) + '</td>' +
+        '<td class="text-center">' + status + '</td>' +
+        '</tr>';
+    }).join('');
+    empty.style.display = 'none';
+    table.style.display = 'block';
+  }
+})();
+</script>

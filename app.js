@@ -597,6 +597,7 @@
         { id: 'kehadiran', label: 'Kehadiran', icon: '📋', roles: ['admin','wali_kelas'] },
         { id: 'catatan-wali', label: 'Catatan Wali', icon: '💬', roles: ['admin','wali_kelas'] },
         { id: 'monitoring-nilai', label: 'Monitoring Nilai', icon: '📊', roles: ['admin','wali_kelas','kepala_sekolah'] },
+        { id: 'monitoring-deskripsi', label: 'Monitoring Deskripsi', icon: '🗒', roles: ['admin','wali_kelas','kepala_sekolah'] },
         { id: 'kenaikan', label: 'Kenaikan Kelas', icon: '⬆', roles: ['admin','wali_kelas'] }
       ]
     });
@@ -717,6 +718,7 @@
       'kehadiran': 'kehadiran.html',
       'catatan-wali': 'catatan-wali.html',
       'monitoring-nilai': 'monitoring-nilai.html',
+      'monitoring-deskripsi': 'monitoring-deskripsi.html',
       'kenaikan': 'kenaikan.html',
       'ekskul': 'ekskul.html',
       'kokurikuler': 'kokurikuler.html',
