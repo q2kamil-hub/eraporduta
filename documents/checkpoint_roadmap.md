@@ -682,7 +682,7 @@ text
 | Dashboard Kepsek | Read only, agregat per mapel lintas kelas |
 | Statistik Nilai | Rata-rata, min, max, distribusi per 10 |
 | Progress Penilaian | Matriks kelas × mapel |
-| Audit Data | Cek wali kosong, siswa tanpa kehadiran/catatan/nilai, mapel tanpa TP |
+| Audit Data | Cek wali, kehadiran, catatan, nilai, TP, serta deskripsi rapor/ekskul/kokurikuler yang kosong; seluruh detail dapat ditelusuri dengan pagination |
 
 ### 4. PEMBERSIHAN doPost (Sudah Dilakukan Manual)
 

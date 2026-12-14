@@ -6998,7 +6998,9 @@ function handleGetAuditData(token, payload) {
     return String(c.id_tahun_ajaran) === String(idTa);
   });
   const siswaWithCatatan = {};
-  catatanAll.forEach(function (c) { siswaWithCatatan[c.id_siswa] = true; });
+  catatanAll.forEach(function (c) {
+    if (String(c.catatan || '').trim() !== '') siswaWithCatatan[c.id_siswa] = true;
+  });
 
   const pembelajarans = getSheetData(masterSS, 'pembelajaran').filter(function (p) {
     return String(p.id_tahun_ajaran) === String(idTa)
@@ -7011,6 +7013,10 @@ function handleGetAuditData(token, payload) {
   const nilaiIndex = {};
   nilaiAll.forEach(function (n) {
     nilaiIndex[n.id_siswa + '|' + n.id_pembelajaran] = n;
+  });
+  const deskripsiByNilai = {};
+  getSheetData(transSS, 'deskripsi_rapor').forEach(function (d) {
+    deskripsiByNilai[d.id_nilai] = d.deskripsi;
   });
 
   const siswaAktif = getSheetData(masterSS, 'siswa').filter(function (s) {
@@ -7026,6 +7032,31 @@ function handleGetAuditData(token, payload) {
   const detailTanpaKehadiran = [];
   const detailTanpaCatatan = [];
   const detailTanpaNilai = [];
+  const detailDeskripsiRaporKosong = [];
+  const pembelajaranMap = {};
+  pembelajarans.forEach(function (p) { pembelajaranMap[p.id_pembelajaran] = p; });
+  const mapelMap = {};
+  getSheetData(masterSS, 'mapel').forEach(function (m) { mapelMap[m.id_mapel] = m; });
+  const siswaMap = {};
+  getSheetData(masterSS, 'siswa').forEach(function (s) { siswaMap[s.id_siswa] = s; });
+
+  nilaiAll.forEach(function (n) {
+    const pembelajaran = pembelajaranMap[n.id_pembelajaran];
+    if (!pembelajaran || String(deskripsiByNilai[n.id_nilai] || '').trim() !== '') return;
+    const siswa = siswaMap[n.id_siswa] || {};
+    const riwayatSiswa = riwayatBySiswa[n.id_siswa] || {};
+    const kelas = kelasMap[riwayatSiswa.id_kelas] || {};
+    const mapel = mapelMap[pembelajaran.id_mapel] || {};
+    detailDeskripsiRaporKosong.push({
+      id_siswa: n.id_siswa,
+      nis: String(siswa.nis || ''),
+      nama_lengkap: siswa.nama_lengkap || '',
+      nama_kelas: kelas.nama_kelas || '',
+      nama_mapel: mapel.nama_mapel || '',
+      nilai: n.nilai,
+      status: n.status || ''
+    });
+  });
 
   siswaAktif.forEach(function (s) {
     const r = riwayatBySiswa[s.id_siswa];
@@ -7049,7 +7080,8 @@ function handleGetAuditData(token, payload) {
           nama_lengkap: s.nama_lengkap,
           id_kelas: r.id_kelas,
           nama_kelas: (kelasMap[r.id_kelas] || {}).nama_kelas || '',
-          id_pembelajaran: p.id_pembelajaran
+          id_pembelajaran: p.id_pembelajaran,
+          nama_mapel: (mapelMap[p.id_mapel] || {}).nama_mapel || ''
         });
       }
     });
@@ -7063,8 +7095,6 @@ function handleGetAuditData(token, payload) {
     tpByMapelTingkat[t.id_mapel + '|' + t.tingkat] = true;
   });
   const mapelTanpaTP = [];
-  const mapelMap = {};
-  getSheetData(masterSS, 'mapel').forEach(function (m) { mapelMap[m.id_mapel] = m; });
   pembelajarans.forEach(function (p) {
     const kelas = kelasMap[p.id_kelas] || {};
     const key = p.id_mapel + '|' + (kelas.tingkat || '');
@@ -7079,6 +7109,61 @@ function handleGetAuditData(token, payload) {
     }
   });
 
+  const ekskulMap = {};
+  getSheetData(masterSS, 'ekstrakurikuler').forEach(function (e) { ekskulMap[e.id_ekskul] = e; });
+  const nilaiEkskulByAnggota = {};
+  getSheetData(transSS, 'nilai_ekskul').forEach(function (n) {
+    nilaiEkskulByAnggota[n.id_anggota] = n;
+  });
+  const detailDeskripsiEkskulKosong = [];
+  getSheetData(transSS, 'anggota_ekskul').filter(function (a) {
+    return String(a.id_tahun_ajaran) === String(idTa);
+  }).forEach(function (anggota) {
+    const nilai = nilaiEkskulByAnggota[anggota.id_anggota];
+    if (!nilai || String(nilai.nilai === null || nilai.nilai === undefined ? '' : nilai.nilai).trim() === ''
+        || String(nilai.deskripsi || '').trim() !== '') return;
+    const siswa = siswaMap[anggota.id_siswa] || {};
+    const riwayatSiswa = riwayatBySiswa[anggota.id_siswa] || {};
+    const kelas = kelasMap[riwayatSiswa.id_kelas] || {};
+    const ekskul = ekskulMap[anggota.id_ekskul] || {};
+    detailDeskripsiEkskulKosong.push({
+      id_siswa: anggota.id_siswa,
+      nis: String(siswa.nis || ''),
+      nama_lengkap: siswa.nama_lengkap || '',
+      nama_kelas: kelas.nama_kelas || '',
+      nama_ekskul: ekskul.nama_ekskul || '',
+      nilai: nilai.nilai
+    });
+  });
+
+  const kokurikulerMap = {};
+  getSheetData(masterSS, 'kokurikuler').forEach(function (k) { kokurikulerMap[k.id_kokurikuler] = k; });
+  const nilaiKokurikulerByAnggota = {};
+  getSheetData(transSS, 'nilai_kokurikuler').forEach(function (n) {
+    nilaiKokurikulerByAnggota[n.id_anggota_kokurikuler] = n;
+  });
+  const detailDeskripsiKokurikulerKosong = [];
+  getSheetData(transSS, 'anggota_kokurikuler').filter(function (a) {
+    return String(a.id_tahun_ajaran) === String(idTa);
+  }).forEach(function (anggota) {
+    const nilai = nilaiKokurikulerByAnggota[anggota.id_anggota_kokurikuler];
+    if (!nilai || String(nilai.predikat || '').trim() === ''
+        || String(nilai.deskripsi || '').trim() !== '') return;
+    const siswa = siswaMap[anggota.id_siswa] || {};
+    const riwayatSiswa = riwayatBySiswa[anggota.id_siswa] || {};
+    const kelas = kelasMap[riwayatSiswa.id_kelas] || {};
+    const kegiatan = kokurikulerMap[anggota.id_kokurikuler] || {};
+    detailDeskripsiKokurikulerKosong.push({
+      id_siswa: anggota.id_siswa,
+      nis: String(siswa.nis || ''),
+      nama_lengkap: siswa.nama_lengkap || '',
+      nama_kelas: kelas.nama_kelas || '',
+      nama_kegiatan: kegiatan.nama_kegiatan || '',
+      tema: kegiatan.tema || '',
+      predikat: nilai.predikat
+    });
+  });
+
   return ok({
     id_tahun_ajaran: idTa,
     ringkasan: {
@@ -7089,14 +7174,20 @@ function handleGetAuditData(token, payload) {
       jumlah_siswa_tanpa_kehadiran: detailTanpaKehadiran.length,
       jumlah_siswa_tanpa_catatan: detailTanpaCatatan.length,
       jumlah_nilai_belum_diisi: detailTanpaNilai.length,
-      jumlah_mapel_tanpa_tp: mapelTanpaTP.length
+      jumlah_mapel_tanpa_tp: mapelTanpaTP.length,
+      jumlah_deskripsi_rapor_kosong: detailDeskripsiRaporKosong.length,
+      jumlah_deskripsi_ekskul_kosong: detailDeskripsiEkskulKosong.length,
+      jumlah_deskripsi_kokurikuler_kosong: detailDeskripsiKokurikulerKosong.length
     },
     detail: {
       kelas_tanpa_wali: kelasTanpaWali,
-      siswa_tanpa_kehadiran: detailTanpaKehadiran.slice(0, 50),
-      siswa_tanpa_catatan: detailTanpaCatatan.slice(0, 50),
-      nilai_belum_diisi: detailTanpaNilai.slice(0, 100),
-      mapel_tanpa_tp: mapelTanpaTP
+      siswa_tanpa_kehadiran: detailTanpaKehadiran,
+      siswa_tanpa_catatan: detailTanpaCatatan,
+      nilai_belum_diisi: detailTanpaNilai,
+      mapel_tanpa_tp: mapelTanpaTP,
+      deskripsi_rapor_kosong: detailDeskripsiRaporKosong,
+      deskripsi_ekskul_kosong: detailDeskripsiEkskulKosong,
+      deskripsi_kokurikuler_kosong: detailDeskripsiKokurikulerKosong
     }
   }, 'OK');
 }

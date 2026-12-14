@@ -77,6 +77,27 @@
         <div class="stat-card-label">Mapel Tanpa TP</div>
       </div>
     </div>
+    <div class="stat-card">
+      <div class="stat-card-icon red">📝</div>
+      <div class="stat-card-body">
+        <div class="stat-card-value" id="sum-deskripsi-rapor">-</div>
+        <div class="stat-card-label">Deskripsi Rapor Kosong</div>
+      </div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-card-icon orange">⚽</div>
+      <div class="stat-card-body">
+        <div class="stat-card-value" id="sum-deskripsi-ekskul">-</div>
+        <div class="stat-card-label">Deskripsi Ekskul Kosong</div>
+      </div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-card-icon orange">🎨</div>
+      <div class="stat-card-body">
+        <div class="stat-card-value" id="sum-deskripsi-kokurikuler">-</div>
+        <div class="stat-card-label">Deskripsi Kokurikuler Kosong</div>
+      </div>
+    </div>
   </div>
 
   <!-- CLEAN STATE -->
@@ -97,6 +118,9 @@
         <button type="button" class="tab" data-tab="tab-catatan">Catatan Kosong</button>
         <button type="button" class="tab" data-tab="tab-nilai">Nilai Kosong</button>
         <button type="button" class="tab" data-tab="tab-tp">Mapel Tanpa TP</button>
+        <button type="button" class="tab" data-tab="tab-deskripsi-rapor">Deskripsi Rapor Kosong</button>
+        <button type="button" class="tab" data-tab="tab-deskripsi-ekskul">Deskripsi Ekskul Kosong</button>
+        <button type="button" class="tab" data-tab="tab-deskripsi-kokurikuler">Deskripsi Kokurikuler Kosong</button>
       </div>
 
       <!-- TAB 1: KELAS TANPA WALI -->
@@ -113,7 +137,6 @@
 
       <!-- TAB 2: KEHADIRAN KOSONG -->
       <div class="tab-panel" data-panel="tab-kehadiran">
-        <div id="tbl-khd-info" class="form-help mb-2" style="padding:6px; background:#fff3e0; border-radius:4px; font-size:0.75rem; display:none;"></div>
         <div id="tbl-khd-loading" class="text-center" style="padding:20px;"><div class="loading loading-dark"></div></div>
         <div id="tbl-khd-wrap" class="table-wrapper" style="display:none;">
           <table class="table table-compact">
@@ -126,7 +149,6 @@
 
       <!-- TAB 3: CATATAN KOSONG -->
       <div class="tab-panel" data-panel="tab-catatan">
-        <div id="tbl-ctw-info" class="form-help mb-2" style="padding:6px; background:#fff3e0; border-radius:4px; font-size:0.75rem; display:none;"></div>
         <div id="tbl-ctw-loading" class="text-center" style="padding:20px;"><div class="loading loading-dark"></div></div>
         <div id="tbl-ctw-wrap" class="table-wrapper" style="display:none;">
           <table class="table table-compact">
@@ -139,7 +161,6 @@
 
       <!-- TAB 4: NILAI KOSONG -->
       <div class="tab-panel" data-panel="tab-nilai">
-        <div id="tbl-nilai-info" class="form-help mb-2" style="padding:6px; background:#fff3e0; border-radius:4px; font-size:0.75rem; display:none;"></div>
         <div id="tbl-nilai-loading" class="text-center" style="padding:20px;"><div class="loading loading-dark"></div></div>
         <div id="tbl-nilai-wrap" class="table-wrapper" style="display:none;">
           <table class="table table-compact">
@@ -160,6 +181,59 @@
           </table>
         </div>
         <div id="tbl-tp-empty" style="display:none;" class="table-empty">Semua mapel sudah punya TP. ✅</div>
+      </div>
+
+      <div class="tab-panel" data-panel="tab-deskripsi-rapor">
+        <div id="tbl-desc-rapor-loading" class="text-center" style="padding:20px;"><div class="loading loading-dark"></div></div>
+        <div id="tbl-desc-rapor-wrap" class="table-wrapper" style="display:none;">
+          <table class="table table-compact">
+            <thead><tr><th style="width:40px;">No</th><th>NIS</th><th>Nama Siswa</th><th>Kelas</th><th>Mata Pelajaran</th><th>Nilai</th><th>Status Nilai</th></tr></thead>
+            <tbody id="tbody-desc-rapor"></tbody>
+          </table>
+        </div>
+        <div id="tbl-desc-rapor-empty" style="display:none;" class="table-empty">Semua nilai yang sudah diisi memiliki deskripsi rapor. ✅</div>
+      </div>
+
+      <div class="tab-panel" data-panel="tab-deskripsi-ekskul">
+        <div id="tbl-desc-ekskul-loading" class="text-center" style="padding:20px;"><div class="loading loading-dark"></div></div>
+        <div id="tbl-desc-ekskul-wrap" class="table-wrapper" style="display:none;">
+          <table class="table table-compact">
+            <thead><tr><th style="width:40px;">No</th><th>NIS</th><th>Nama Siswa</th><th>Kelas</th><th>Ekstrakurikuler</th><th>Nilai</th></tr></thead>
+            <tbody id="tbody-desc-ekskul"></tbody>
+          </table>
+        </div>
+        <div id="tbl-desc-ekskul-empty" style="display:none;" class="table-empty">Semua nilai ekskul memiliki deskripsi. ✅</div>
+      </div>
+
+      <div class="tab-panel" data-panel="tab-deskripsi-kokurikuler">
+        <div id="tbl-desc-kokurikuler-loading" class="text-center" style="padding:20px;"><div class="loading loading-dark"></div></div>
+        <div id="tbl-desc-kokurikuler-wrap" class="table-wrapper" style="display:none;">
+          <table class="table table-compact">
+            <thead><tr><th style="width:40px;">No</th><th>NIS</th><th>Nama Siswa</th><th>Kelas</th><th>Kegiatan Kokurikuler</th><th>Tema</th><th>Predikat</th></tr></thead>
+            <tbody id="tbody-desc-kokurikuler"></tbody>
+          </table>
+        </div>
+        <div id="tbl-desc-kokurikuler-empty" style="display:none;" class="table-empty">Semua nilai kokurikuler memiliki deskripsi. ✅</div>
+      </div>
+
+      <div id="audit-pagination" class="pagination-bar" style="display:none;">
+        <div class="d-flex gap-2 align-center">
+          <span class="text-sm text-muted" id="audit-pagination-info">Menampilkan 0-0 dari 0</span>
+          <label for="audit-page-size" class="text-sm text-muted">Baris:</label>
+          <select id="audit-page-size" class="form-control" style="max-width:90px;">
+            <option value="10">10</option>
+            <option value="25" selected>25</option>
+            <option value="50">50</option>
+            <option value="100">100</option>
+          </select>
+        </div>
+        <div class="pagination-controls">
+          <button type="button" class="btn btn-sm btn-outline btn-pagination" id="audit-first-page" title="Halaman Pertama">«</button>
+          <button type="button" class="btn btn-sm btn-outline btn-pagination" id="audit-prev-page" title="Sebelumnya">‹</button>
+          <span class="text-sm px-2">Halaman <b id="audit-page-current">1</b> dari <b id="audit-page-total">1</b></span>
+          <button type="button" class="btn btn-sm btn-outline btn-pagination" id="audit-next-page" title="Berikutnya">›</button>
+          <button type="button" class="btn btn-sm btn-outline btn-pagination" id="audit-last-page" title="Halaman Terakhir">»</button>
+        </div>
       </div>
 
     </div>
@@ -185,6 +259,10 @@ AUDIT DATA PAGE
   let allTA = [];
   let currentTA = null;
   let auditData = null;
+  let auditDetails = {};
+  let activeCategory = 'wali';
+  let currentPage = 1;
+  let pageSize = 25;
 
   // ----------------------------------------------------------------
   // INIT
@@ -199,6 +277,17 @@ AUDIT DATA PAGE
     document.getElementById('btn-refresh-audit').addEventListener('click', function () {
       if (currentTA) loadAuditData();
     });
+    document.getElementById('audit-page-size').addEventListener('change', function (e) {
+      pageSize = Number(e.target.value) || 25;
+      currentPage = 1;
+      renderActiveTable();
+    });
+    document.getElementById('audit-first-page').addEventListener('click', function () { goToPage(1); });
+    document.getElementById('audit-prev-page').addEventListener('click', function () { goToPage(currentPage - 1); });
+    document.getElementById('audit-next-page').addEventListener('click', function () { goToPage(currentPage + 1); });
+    document.getElementById('audit-last-page').addEventListener('click', function () {
+      goToPage(Math.ceil((auditDetails[activeCategory] || []).length / pageSize));
+    });
 
     // Bind tabs
     const tabs = App.qsa('.tab', document.getElementById('audit-tabs'));
@@ -212,6 +301,9 @@ AUDIT DATA PAGE
           else p.classList.remove('active');
         });
         tab.classList.add('active');
+        activeCategory = target.replace(/^tab-/, '');
+        currentPage = 1;
+        renderActiveTable();
       });
     });
   }
@@ -306,7 +398,10 @@ AUDIT DATA PAGE
                         (r.jumlah_siswa_tanpa_kehadiran || 0) +
                         (r.jumlah_siswa_tanpa_catatan || 0) +
                         (r.jumlah_nilai_belum_diisi || 0) +
-                        (r.jumlah_mapel_tanpa_tp || 0);
+                        (r.jumlah_mapel_tanpa_tp || 0) +
+                        (r.jumlah_deskripsi_rapor_kosong || 0) +
+                        (r.jumlah_deskripsi_ekskul_kosong || 0) +
+                        (r.jumlah_deskripsi_kokurikuler_kosong || 0);
 
     const elStatus = document.getElementById('audit-status-badge');
     if (totalIssues === 0) {
@@ -327,6 +422,9 @@ AUDIT DATA PAGE
     setStatCard('sum-catatan', r.jumlah_siswa_tanpa_catatan);
     setStatCard('sum-nilai', r.jumlah_nilai_belum_diisi);
     setStatCard('sum-tp', r.jumlah_mapel_tanpa_tp);
+    setStatCard('sum-deskripsi-rapor', r.jumlah_deskripsi_rapor_kosong);
+    setStatCard('sum-deskripsi-ekskul', r.jumlah_deskripsi_ekskul_kosong);
+    setStatCard('sum-deskripsi-kokurikuler', r.jumlah_deskripsi_kokurikuler_kosong);
   }
 
   function setStatCard(id, value) {
@@ -346,136 +444,116 @@ AUDIT DATA PAGE
   function renderDetails() {
     if (!auditData) return;
     const d = auditData.detail || {};
-    const r = auditData.ringkasan || {};
-
-    updateTruncationInfo('tbl-khd-info', r.jumlah_siswa_tanpa_kehadiran, (d.siswa_tanpa_kehadiran || []).length);
-    updateTruncationInfo('tbl-ctw-info', r.jumlah_siswa_tanpa_catatan, (d.siswa_tanpa_catatan || []).length);
-    updateTruncationInfo('tbl-nilai-info', r.jumlah_nilai_belum_diisi, (d.nilai_belum_diisi || []).length);
-
-    renderTableWali(d.kelas_tanpa_wali || []);
-    renderTableKhd(d.siswa_tanpa_kehadiran || []);
-    renderTableCtw(d.siswa_tanpa_catatan || []);
-    renderTableNilai(d.nilai_belum_diisi || []);
-    renderTableTp(d.mapel_tanpa_tp || []);
+    auditDetails = {
+      wali: d.kelas_tanpa_wali || [],
+      kehadiran: d.siswa_tanpa_kehadiran || [],
+      catatan: d.siswa_tanpa_catatan || [],
+      nilai: d.nilai_belum_diisi || [],
+      tp: d.mapel_tanpa_tp || [],
+      'deskripsi-rapor': d.deskripsi_rapor_kosong || [],
+      'deskripsi-ekskul': d.deskripsi_ekskul_kosong || [],
+      'deskripsi-kokurikuler': d.deskripsi_kokurikuler_kosong || []
+    };
+    currentPage = 1;
+    renderActiveTable();
   }
 
-  function updateTruncationInfo(elId, total, shown) {
-    const el = document.getElementById(elId);
-    if (!el) return;
-    if (total > shown) {
-      el.innerHTML = 'ℹ️ Menampilkan <b>' + shown + '</b> dari <b>' + total + '</b> item.';
-      el.style.display = 'block';
-    } else {
-      el.style.display = 'none';
-    }
+  function getTableConfig(category) {
+    const configs = {
+      wali: { loading: 'tbl-wali-loading', wrap: 'tbl-wali-wrap', empty: 'tbl-wali-empty', tbody: 'tbody-wali' },
+      kehadiran: { loading: 'tbl-khd-loading', wrap: 'tbl-khd-wrap', empty: 'tbl-khd-empty', tbody: 'tbody-khd' },
+      catatan: { loading: 'tbl-ctw-loading', wrap: 'tbl-ctw-wrap', empty: 'tbl-ctw-empty', tbody: 'tbody-ctw' },
+      nilai: { loading: 'tbl-nilai-loading', wrap: 'tbl-nilai-wrap', empty: 'tbl-nilai-empty', tbody: 'tbody-nilai' },
+      tp: { loading: 'tbl-tp-loading', wrap: 'tbl-tp-wrap', empty: 'tbl-tp-empty', tbody: 'tbody-tp' },
+      'deskripsi-rapor': { loading: 'tbl-desc-rapor-loading', wrap: 'tbl-desc-rapor-wrap', empty: 'tbl-desc-rapor-empty', tbody: 'tbody-desc-rapor' },
+      'deskripsi-ekskul': { loading: 'tbl-desc-ekskul-loading', wrap: 'tbl-desc-ekskul-wrap', empty: 'tbl-desc-ekskul-empty', tbody: 'tbody-desc-ekskul' },
+      'deskripsi-kokurikuler': { loading: 'tbl-desc-kokurikuler-loading', wrap: 'tbl-desc-kokurikuler-wrap', empty: 'tbl-desc-kokurikuler-empty', tbody: 'tbody-desc-kokurikuler' }
+    };
+    return configs[category];
   }
 
-  function renderTableWali(list) {
-    const elLoading = document.getElementById('tbl-wali-loading');
-    const elWrap = document.getElementById('tbl-wali-wrap');
-    const elEmpty = document.getElementById('tbl-wali-empty');
-    const elTbody = document.getElementById('tbody-wali');
+  function renderActiveTable() {
+    const config = getTableConfig(activeCategory);
+    if (!config) return;
+    const list = auditDetails[activeCategory] || [];
+    const loading = document.getElementById(config.loading);
+    const wrap = document.getElementById(config.wrap);
+    const empty = document.getElementById(config.empty);
+    const tbody = document.getElementById(config.tbody);
+    const pagination = document.getElementById('audit-pagination');
 
-    elLoading.style.display = 'none';
+    loading.style.display = 'none';
     if (list.length === 0) {
-      elWrap.style.display = 'none';
-      elEmpty.style.display = 'block';
+      wrap.style.display = 'none';
+      empty.style.display = 'block';
+      pagination.style.display = 'none';
       return;
     }
-    elEmpty.style.display = 'none';
-    elWrap.style.display = 'block';
 
-    let html = '';
-    list.forEach(function (k, i) {
-      html += '<tr>' +
-        '<td class="text-center">' + (i + 1) + '</td>' +
-        '<td><b>' + App.escapeHtml(k.nama_kelas) + '</b></td>' +
-        '<td class="text-center"><a class="btn btn-outline btn-sm" href="#/mapping-wali">Set Wali</a></td>' +
-        '</tr>';
-    });
-    elTbody.innerHTML = html;
+    empty.style.display = 'none';
+    wrap.style.display = 'block';
+    const totalPages = Math.max(1, Math.ceil(list.length / pageSize));
+    currentPage = Math.max(1, Math.min(currentPage, totalPages));
+    const startIndex = (currentPage - 1) * pageSize;
+    const endIndex = Math.min(startIndex + pageSize, list.length);
+    tbody.innerHTML = list.slice(startIndex, endIndex).map(function (item, index) {
+      return renderAuditRow(activeCategory, item, startIndex + index + 1);
+    }).join('');
+
+    pagination.style.display = 'flex';
+    document.getElementById('audit-pagination-info').textContent =
+      'Menampilkan ' + (startIndex + 1) + '-' + endIndex + ' dari ' + list.length + ' data';
+    document.getElementById('audit-page-current').textContent = currentPage;
+    document.getElementById('audit-page-total').textContent = totalPages;
+    document.getElementById('audit-first-page').disabled = currentPage === 1;
+    document.getElementById('audit-prev-page').disabled = currentPage === 1;
+    document.getElementById('audit-next-page').disabled = currentPage === totalPages;
+    document.getElementById('audit-last-page').disabled = currentPage === totalPages;
   }
 
-  function renderTableKhd(list) {
-    const elLoading = document.getElementById('tbl-khd-loading');
-    const elWrap = document.getElementById('tbl-khd-wrap');
-    const elEmpty = document.getElementById('tbl-khd-empty');
-    const elTbody = document.getElementById('tbody-khd');
-
-    elLoading.style.display = 'none';
-    if (list.length === 0) { elWrap.style.display = 'none'; elEmpty.style.display = 'block'; return; }
-    elEmpty.style.display = 'none'; elWrap.style.display = 'block';
-
-    let html = '';
-    list.forEach(function (s, i) {
-      html += '<tr><td class="text-center">' + (i + 1) + '</td><td>' + App.escapeHtml(s.nis) + '</td><td><b>' + App.escapeHtml(s.nama_lengkap) + '</b></td></tr>';
-    });
-    elTbody.innerHTML = html;
+  function renderAuditRow(category, item, number) {
+    const text = function (value) {
+      return App.escapeHtml(value === null || value === undefined || value === '' ? '-' : value);
+    };
+    const cells = '<td class="text-center">' + number + '</td>';
+    if (category === 'wali') {
+      return '<tr>' + cells + '<td><b>' + text(item.nama_kelas) + '</b></td>' +
+        '<td class="text-center"><a class="btn btn-outline btn-sm" href="#/mapping-wali">Set Wali</a></td></tr>';
+    }
+    if (category === 'kehadiran' || category === 'catatan') {
+      return '<tr>' + cells + '<td>' + text(item.nis) + '</td><td><b>' + text(item.nama_lengkap) + '</b></td></tr>';
+    }
+    if (category === 'nilai') {
+      return '<tr>' + cells + '<td>' + text(item.nis) + '</td><td><b>' + text(item.nama_lengkap) + '</b></td>' +
+        '<td>' + text(item.nama_kelas) + '</td><td><a href="#/nilai" class="text-primary" title="Buka halaman Input Nilai">' +
+        text(item.nama_mapel || item.id_pembelajaran) + '</a></td></tr>';
+    }
+    if (category === 'tp') {
+      return '<tr>' + cells + '<td><b>' + text(item.nama_mapel) + '</b></td>' +
+        '<td class="text-center"><a class="btn btn-outline btn-sm" href="#/tp">Kelola TP</a></td></tr>';
+    }
+    if (category === 'deskripsi-rapor') {
+      const badge = String(item.status) === 'Final'
+        ? '<span class="badge badge-final">Final</span>'
+        : '<span class="badge badge-draft">Draft</span>';
+      return '<tr>' + cells + '<td>' + text(item.nis) + '</td><td><b>' + text(item.nama_lengkap) + '</b></td>' +
+        '<td>' + text(item.nama_kelas) + '</td><td>' + text(item.nama_mapel) + '</td>' +
+        '<td>' + text(item.nilai) + '</td><td class="text-center">' + badge + '</td></tr>';
+    }
+    if (category === 'deskripsi-ekskul') {
+      return '<tr>' + cells + '<td>' + text(item.nis) + '</td><td><b>' + text(item.nama_lengkap) + '</b></td>' +
+        '<td>' + text(item.nama_kelas) + '</td><td>' + text(item.nama_ekskul) + '</td><td>' + text(item.nilai) + '</td></tr>';
+    }
+    return '<tr>' + cells + '<td>' + text(item.nis) + '</td><td><b>' + text(item.nama_lengkap) + '</b></td>' +
+      '<td>' + text(item.nama_kelas) + '</td><td>' + text(item.nama_kegiatan) + '</td>' +
+      '<td>' + text(item.tema) + '</td><td>' + text(item.predikat) + '</td></tr>';
   }
 
-  function renderTableCtw(list) {
-    const elLoading = document.getElementById('tbl-ctw-loading');
-    const elWrap = document.getElementById('tbl-ctw-wrap');
-    const elEmpty = document.getElementById('tbl-ctw-empty');
-    const elTbody = document.getElementById('tbody-ctw');
-
-    elLoading.style.display = 'none';
-    if (list.length === 0) { elWrap.style.display = 'none'; elEmpty.style.display = 'block'; return; }
-    elEmpty.style.display = 'none'; elWrap.style.display = 'block';
-
-    let html = '';
-    list.forEach(function (s, i) {
-      html += '<tr><td class="text-center">' + (i + 1) + '</td><td>' + App.escapeHtml(s.nis) + '</td><td><b>' + App.escapeHtml(s.nama_lengkap) + '</b></td></tr>';
-    });
-    elTbody.innerHTML = html;
-  }
-
-  function renderTableNilai(list) {
-    const elLoading = document.getElementById('tbl-nilai-loading');
-    const elWrap = document.getElementById('tbl-nilai-wrap');
-    const elEmpty = document.getElementById('tbl-nilai-empty');
-    const elTbody = document.getElementById('tbody-nilai');
-
-    elLoading.style.display = 'none';
-    if (list.length === 0) { elWrap.style.display = 'none'; elEmpty.style.display = 'block'; return; }
-    elEmpty.style.display = 'none'; elWrap.style.display = 'block';
-
-    let html = '';
-    list.forEach(function (n, i) {
-      html += '<tr>' +
-        '<td class="text-center">' + (i + 1) + '</td>' +
-        '<td>' + App.escapeHtml(n.nis) + '</td>' +
-        '<td><b>' + App.escapeHtml(n.nama_lengkap) + '</b></td>' +
-        '<td>' + App.escapeHtml(n.nama_kelas) + '</td>' +
-        '<td>' +
-          '<a href="#/nilai" class="text-primary" title="Buka halaman Input Nilai, lalu pilih pembelajaran ini">' +
-            App.escapeHtml(n.nama_mapel || n.id_pembelajaran) +
-          '</a>' +
-        '</td>' +
-        '</tr>';
-    });
-    elTbody.innerHTML = html;
-  }
-
-  function renderTableTp(list) {
-    const elLoading = document.getElementById('tbl-tp-loading');
-    const elWrap = document.getElementById('tbl-tp-wrap');
-    const elEmpty = document.getElementById('tbl-tp-empty');
-    const elTbody = document.getElementById('tbody-tp');
-
-    elLoading.style.display = 'none';
-    if (list.length === 0) { elWrap.style.display = 'none'; elEmpty.style.display = 'block'; return; }
-    elEmpty.style.display = 'none'; elWrap.style.display = 'block';
-
-    let html = '';
-    list.forEach(function (m, i) {
-      html += '<tr>' +
-        '<td class="text-center">' + (i + 1) + '</td>' +
-        '<td><b>' + App.escapeHtml(m.nama_mapel) + '</b></td>' +
-        '<td class="text-center"><a class="btn btn-outline btn-sm" href="#/tp">Kelola TP</a></td>' +
-        '</tr>';
-    });
-    elTbody.innerHTML = html;
+  function goToPage(page) {
+    const totalPages = Math.max(1, Math.ceil((auditDetails[activeCategory] || []).length / pageSize));
+    if (page < 1 || page > totalPages) return;
+    currentPage = page;
+    renderActiveTable();
   }
 
 })();
