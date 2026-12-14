@@ -7762,6 +7762,41 @@ function _getTeacherSignatureRecord(ss, idGuru) {
   }) || null;
 }
 
+function _inspectTeacherSignature(signature) {
+  if (!signature || !String(signature.file_id || '').trim()) {
+    return {
+      has_ttd: false,
+      ttd_status: 'missing',
+      ttd_message: 'TTD digital belum diunggah di Master Guru.'
+    };
+  }
+
+  try {
+    const blob = DriveApp.getFileById(String(signature.file_id).trim()).getBlob();
+    const mimeType = String(blob.getContentType() || '').toLowerCase();
+    if (mimeType !== 'image/png' && mimeType !== 'image/jpeg') {
+      return {
+        has_ttd: false,
+        ttd_status: 'invalid_type',
+        ttd_message: 'File TTD tersimpan tetapi bukan PNG/JPEG yang dapat digunakan. Admin perlu mengunggah ulang TTD di Master Guru.'
+      };
+    }
+    return {
+      has_ttd: true,
+      ttd_status: 'available',
+      ttd_message: ''
+    };
+  } catch (e) {
+    Logger.log('File TTD wali tercatat tetapi tidak dapat diakses: ' +
+      (e.message || String(e)));
+    return {
+      has_ttd: false,
+      ttd_status: 'inaccessible',
+      ttd_message: 'Data TTD tercatat, tetapi file Google Drive tidak ditemukan atau tidak dapat diakses. Admin perlu mengunggah ulang TTD di Master Guru.'
+    };
+  }
+}
+
 function handleGetHomeroomSignatureSetting(token, payload) {
   const session = requireAuth(token);
   payload = payload || {};
@@ -7784,13 +7819,16 @@ function handleGetHomeroomSignatureSetting(token, payload) {
   const signature = _getTeacherSignatureRecord(
     ss, teacher ? teacher.data.id_guru : ''
   );
+  const signatureStatus = _inspectTeacherSignature(signature);
   const guru = teacher ? teacher.data : {};
 
   return ok({
     id_tahun_ajaran: idTa,
     id_kelas: idKelas,
     signature_mode: found && found.signature_mode === 'scan' ? 'scan' : 'basah',
-    has_ttd: !!(signature && signature.file_id),
+    has_ttd: signatureStatus.has_ttd,
+    ttd_status: signatureStatus.ttd_status,
+    ttd_message: signatureStatus.ttd_message,
     wali_name: guru.nama || ''
   }, 'OK');
 }
@@ -7817,8 +7855,9 @@ function handleUpdateHomeroomSignatureSetting(token, payload) {
   const signature = _getTeacherSignatureRecord(
     ss, teacher ? teacher.data.id_guru : ''
   );
-  if (mode === 'scan' && !(signature && signature.file_id)) {
-    return fail('Scan TTD belum tersedia. Admin perlu mengunggah TTD guru di Master Guru.');
+  const signatureStatus = _inspectTeacherSignature(signature);
+  if (mode === 'scan' && !signatureStatus.has_ttd) {
+    return fail(signatureStatus.ttd_message);
   }
 
   _ensureMasterSheet('report_setting_wali');

@@ -363,8 +363,11 @@ CETAK RAPOR PAGE
       : '';
     status.textContent = hasTtd
       ? 'TTD digital tersedia.' + waliName
-      : 'TTD digital belum diunggah di Master Guru.' + waliName +
-        ' Hubungi admin jika ingin menggunakan mode Scan.';
+      : (currentWaliSignature.ttd_message ||
+        'TTD digital belum diunggah di Master Guru.') + waliName +
+        (currentWaliSignature.ttd_status === 'missing'
+          ? ' Hubungi admin jika ingin menggunakan mode Scan.'
+          : '');
     saveButton.disabled = select.value === 'scan' && !hasTtd;
   }
 
@@ -373,7 +376,8 @@ CETAK RAPOR PAGE
     const button = document.getElementById('btn-save-wali-signature');
     const mode = document.getElementById('cr-wali-signature-mode').value;
     if (mode === 'scan' && currentWaliSignature.has_ttd !== true) {
-      App.toast.error('TTD digital wali belum tersedia di Master Guru');
+      App.toast.error(currentWaliSignature.ttd_message ||
+        'TTD digital wali belum tersedia di Master Guru');
       return;
     }
 
