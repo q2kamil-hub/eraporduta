@@ -1108,7 +1108,7 @@ function seedAdmin() {
 // ====================================================================
 
 function handleGetAppVersion() {
-  const version = PropertiesService.getScriptProperties().getProperty('APP_VERSION') || '1.1.8';
+  const version = PropertiesService.getScriptProperties().getProperty('APP_VERSION') || '1.2.1';
   const activeYear = _getActiveAcademicYear();
   return ok({
     version: version,
