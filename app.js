@@ -38,6 +38,7 @@
     activePage: null,
     navHandlers: {}
   };
+  let pageLoadSequence = 0;
   let sessionExpiryTimer = null;
   let sessionExpiryRedirecting = false;
 
@@ -687,6 +688,7 @@
   }
 
   async function loadPage(page) {
+    const loadSequence = ++pageLoadSequence;
     const container = qs('#page-content');
     if (!container) return;
 
@@ -743,8 +745,10 @@
 
     try {
       const res = await fetch(CONFIG.PAGES_PATH + file + '?v=' + Date.now());
+      if (loadSequence !== pageLoadSequence) return;
       if (!res.ok) throw new Error('HTTP ' + res.status);
       const html = await res.text();
+      if (loadSequence !== pageLoadSequence) return;
       container.innerHTML = html;
 
       // 1. Cek <script> tag di HTML yang baru di-inject dan eval manual
@@ -777,6 +781,7 @@
         }
       }
     } catch (e) {
+      if (loadSequence !== pageLoadSequence) return;
       container.innerHTML =
         '<div class="card"><div class="card-body">' +
         '<p class="text-danger mb-2"><strong>Gagal memuat halaman</strong></p>' +

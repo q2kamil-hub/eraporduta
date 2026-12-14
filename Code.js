@@ -1108,7 +1108,7 @@ function seedAdmin() {
 // ====================================================================
 
 function handleGetAppVersion() {
-  const version = PropertiesService.getScriptProperties().getProperty('APP_VERSION') || '1.2.1';
+  const version = PropertiesService.getScriptProperties().getProperty('APP_VERSION') || '1.2.2';
   const activeYear = _getActiveAcademicYear();
   return ok({
     version: version,
@@ -8143,7 +8143,18 @@ function _insertImageAtPlaceholder(body, placeholderKey, imageUrl, signatureBlob
   const blobCache = signatureBlobCache || Object.create(null);
   let blob = blobCache[fileId];
   if (!blob) {
-    blob = DriveApp.getFileById(fileId).getBlob();
+    try {
+      blob = DriveApp.getFileById(fileId).getBlob();
+    } catch (e) {
+      const signatureRole = String(placeholderKey).indexOf('KEPSEK') !== -1
+        ? 'kepala sekolah'
+        : 'wali kelas';
+      throw new Error(
+        'File TTD ' + signatureRole +
+        ' tidak ditemukan atau tidak dapat diakses. Periksa file di Google Drive dan unggah ulang. ' +
+        (e.message || String(e))
+      );
+    }
     blobCache[fileId] = blob;
   }
 
@@ -8171,16 +8182,39 @@ function _fillReportDoc(placeholders, options) {
   options = options || {};
   const signatureBlobCache = options.signatureBlobCache || Object.create(null);
   const templateId = _getReportTemplateId();
-  const templateFile = DriveApp.getFileById(templateId);
+  let templateFile;
+  try {
+    templateFile = DriveApp.getFileById(templateId);
+  } catch (e) {
+    throw new Error(
+      'Template rapor tidak ditemukan atau tidak dapat diakses. Periksa pengaturan template rapor. ' +
+      (e.message || String(e))
+    );
+  }
   const folderId = PropertiesService.getScriptProperties()
     .getProperty(CONFIG.PROP_KEYS.FOLDER_ID);
-  const folder = folderId ? DriveApp.getFolderById(folderId) : DriveApp.getRootFolder();
+  let folder;
+  try {
+    folder = folderId ? DriveApp.getFolderById(folderId) : DriveApp.getRootFolder();
+  } catch (e) {
+    throw new Error(
+      'Folder penyimpanan rapor tidak ditemukan atau tidak dapat diakses. Periksa pengaturan folder. ' +
+      (e.message || String(e))
+    );
+  }
 
   const copy = templateFile.makeCopy(
     'TEMP_RAPOR_' + Utilities.getUuid(), folder);
   let doc;
   try {
-    doc = DocumentApp.openById(copy.getId());
+    try {
+      doc = DocumentApp.openById(copy.getId());
+    } catch (e) {
+      throw new Error(
+        'Dokumen sementara dari template rapor tidak dapat dibuka: ' +
+        (e.message || String(e))
+      );
+    }
     const body = doc.getBody();
 
     Object.keys(placeholders).forEach(function (key) {
@@ -8302,8 +8336,8 @@ function _fillReportDoc(placeholders, options) {
   }
 }
 
-function _docToPdfBase64(doc, fileName) {
-  const file = DriveApp.getFileById(doc.getId());
+function _docToPdfBase64(file, fileName) {
+  if (!file) throw new Error('Dokumen sementara rapor tidak tersedia untuk dikonversi.');
   let result;
   let conversionError = null;
   try {
@@ -8992,7 +9026,7 @@ function handleGenerateReportPDF(token, payload) {
     _setReportPdfProgress(progressId, 80, 'processing', 'Membuat file PDF...');
     const fileName = 'Rapor_' + built.data.siswa.nis + '_' +
       String(built.data.siswa.nama_lengkap).replace(/\s+/g, '_');
-    const pdf = _docToPdfBase64(result.doc, fileName);
+    const pdf = _docToPdfBase64(result.file, fileName);
     _setReportPdfProgress(progressId, 100, 'completed', 'PDF siap diunduh');
     return ok(pdf, 'PDF rapor berhasil dibuat');
   } catch (e) {

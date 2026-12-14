@@ -245,10 +245,16 @@
    DASHBOARD PAGE
    ================================================================== */
 async function initDashboardPage() {
-  const elLoading = document.getElementById('dash-loading');
-  const elError = document.getElementById('dash-error');
-  const elErrorMsg = document.getElementById('dash-error-msg');
-  const elContent = document.getElementById('dash-content');
+  const pageRoot = document.querySelector('[data-init="initDashboardPage"]');
+  if (!pageRoot) return;
+  const isCurrentPage = function () {
+    return pageRoot.isConnected;
+  };
+  const elLoading = pageRoot.querySelector('#dash-loading');
+  const elError = pageRoot.querySelector('#dash-error');
+  const elErrorMsg = pageRoot.querySelector('#dash-error-msg');
+  const elContent = pageRoot.querySelector('#dash-content');
+  if (!elLoading || !elError || !elErrorMsg || !elContent) return;
 
   elLoading.style.display = 'block';
   elError.style.display = 'none';
@@ -262,9 +268,10 @@ async function initDashboardPage() {
     // ============ ADMIN ============
     if (roles.indexOf('admin') !== -1) {
       const res = await App.apiCall('getDashboardAdmin', {}, undefined, 45000);
+      if (!isCurrentPage()) return;
       if (res.success) {
         renderAdmin(res.data);
-        document.getElementById('sec-admin').style.display = 'block';
+        pageRoot.querySelector('#sec-admin').style.display = 'block';
         anyLoaded = true;
       } else {
         console.error('getDashboardAdmin error:', res.message);
@@ -275,9 +282,10 @@ async function initDashboardPage() {
     // ============ GURU MAPEL ============
     if (roles.indexOf('guru_mapel') !== -1) {
       const res = await App.apiCall('getDashboardGuru', {}, undefined, 45000);
+      if (!isCurrentPage()) return;
       if (res.success) {
         renderGuru(res.data);
-        document.getElementById('sec-guru').style.display = 'block';
+        pageRoot.querySelector('#sec-guru').style.display = 'block';
         anyLoaded = true;
       } else {
         console.error('getDashboardGuru error:', res.message);
@@ -288,9 +296,10 @@ async function initDashboardPage() {
     // ============ WALI KELAS ============
     if (roles.indexOf('wali_kelas') !== -1) {
       const res = await App.apiCall('getDashboardWaliKelas', {}, undefined, 45000);
+      if (!isCurrentPage()) return;
       if (res.success) {
         renderWali(res.data);
-        document.getElementById('sec-wali').style.display = 'block';
+        pageRoot.querySelector('#sec-wali').style.display = 'block';
         anyLoaded = true;
       } else {
         console.error('getDashboardWaliKelas error:', res.message);
@@ -301,9 +310,10 @@ async function initDashboardPage() {
     // ============ KEPSEK ============
     if (roles.indexOf('kepala_sekolah') !== -1) {
       const res = await App.apiCall('getDashboardKepsek', {}, undefined, 45000);
+      if (!isCurrentPage()) return;
       if (res.success) {
         renderKepsek(res.data);
-        document.getElementById('sec-kepsek').style.display = 'block';
+        pageRoot.querySelector('#sec-kepsek').style.display = 'block';
         anyLoaded = true;
       } else {
         console.error('getDashboardKepsek error:', res.message);
@@ -325,6 +335,7 @@ async function initDashboardPage() {
 
   } catch (e) {
     console.error(e);
+    if (!isCurrentPage()) return;
     elErrorMsg.textContent = e.message || String(e);
     elError.style.display = 'block';
     elLoading.style.display = 'none';
