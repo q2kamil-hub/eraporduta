@@ -371,14 +371,6 @@ CETAK BUKU INDUK PAGE (REVISI)
 
     return '<div class="student-book-preview">' +
       '<h3>IDENTITAS PESERTA DIDIK</h3>' +
-      '<table class="top-row"><tr>' +
-        '<td class="photo-cell"><div class="photo-box"></div><div>Pas Foto 3 × 4 cm</div></td>' +
-        '<td class="signature-cell"><div>' + App.escapeHtml(printDetails.tempat_cetak) +
-          ', ' + App.escapeHtml(formatDateIndo(printDetails.tanggal_cetak)) + '</div>' +
-          '<div>Kepala Sekolah</div><div class="signature-space">' + signatureHtml + '</div>' +
-          '<b><u>' + App.escapeHtml(fullName) + '</u></b><br>NIP. ' +
-          App.escapeHtml(principal.nip || '') + '</td>' +
-      '</tr></table>' +
       '<table class="fields">' +
         field('Nama Peserta Didik', s.nama_lengkap) +
         field('NISN / NIS', [s.nisn, s.nis].filter(Boolean).join(' / ')) +
@@ -412,12 +404,20 @@ CETAK BUKU INDUK PAGE (REVISI)
         field('Pekerjaan', s.pekerjaan_wali) +
         field('Alamat', s.alamat_wali) +
       '</table>' +
+      '<div class="student-book-footer"><table class="top-row"><tr>' +
+        '<td class="photo-cell"><div class="photo-box"></div><div>Pas Foto 3 × 4 cm</div></td>' +
+        '<td class="signature-cell"><div>' + App.escapeHtml(printDetails.tempat_cetak) +
+          ', ' + App.escapeHtml(formatDateIndo(printDetails.tanggal_cetak)) + '</div>' +
+          '<div>Kepala Sekolah</div><div class="signature-space">' + signatureHtml + '</div>' +
+          '<b><u>' + App.escapeHtml(fullName) + '</u></b><br>NIP. ' +
+          App.escapeHtml(principal.nip || '') + '</td>' +
+      '</tr></table></div>' +
       '<style>' +
-        '.student-book-preview{font:12px "Times New Roman",serif;color:#000;padding:8px;}' +
+        '.student-book-preview{font:12px "Times New Roman",serif;color:#000;padding:8px;min-height:267mm;display:flex;flex-direction:column;}' +
         '.student-book-preview h3{text-align:center;margin:0 0 18px;font-size:16px;}' +
         '.student-book-preview h4{font-size:12px;margin:12px 0 4px;}' +
         '.student-book-preview table{width:100%;border-collapse:collapse;margin:0;}' +
-        '.student-book-preview .top-row{margin-bottom:14px;}' +
+        '.student-book-preview .student-book-footer{width:100%;margin-top:auto;padding-top:12mm;}' +
         '.student-book-preview .top-row td{border:0;vertical-align:top;}' +
         '.student-book-preview .photo-cell{width:38mm;font-size:9px;text-align:center;}' +
         '.student-book-preview .photo-box{width:30mm;height:40mm;border:1px solid #000;margin-bottom:3px;}' +

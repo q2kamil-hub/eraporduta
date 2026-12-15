@@ -1108,7 +1108,7 @@ function seedAdmin() {
 // ====================================================================
 
 function handleGetAppVersion() {
-  const version = PropertiesService.getScriptProperties().getProperty('APP_VERSION') || '1.3.0';
+  const version = PropertiesService.getScriptProperties().getProperty('APP_VERSION') || '1.3.1';
   const activeYear = _getActiveAcademicYear();
   return ok({
     version: version,
@@ -9580,9 +9580,10 @@ function _getStudentBookPrincipal(masterSS) {
 function _studentBookCss() {
   return `
     @page { size: A4 portrait; margin: 15mm; }
-    .page { padding: 0; }
+    .page { min-height: 267mm; display: flex; flex-direction: column; padding: 0; }
     .book-title { text-align: center; font-size: 16px; margin: 0 0 18px; }
-    .top-row { width: 100%; border-collapse: collapse; margin: 0 0 14px; }
+    .student-book-footer { width: 100%; margin-top: auto; padding-top: 12mm; }
+    .top-row { width: 100%; border-collapse: collapse; margin: 0; }
     .top-row td { border: 0; vertical-align: top; }
     .photo-cell { width: 38mm; }
     .photo-box { width: 30mm; height: 40mm; border: 1px solid #000; }
@@ -9627,17 +9628,6 @@ function _buildStudentBookHtml(siswa, idTa, printDetails, principalContext) {
   return `<!DOCTYPE html><html><head><meta charset="UTF-8"><style>${_commonCss()}${_studentBookCss()}</style></head>
   <body><div class="page">
     <h3 class="book-title">IDENTITAS PESERTA DIDIK</h3>
-    <table class="top-row"><tr>
-      <td class="photo-cell"><div class="photo-box"></div><div class="photo-label">Pas Foto 3 × 4 cm</div></td>
-      <td class="signature-cell">
-        <div>${_esc(printDetails.tempat)}, ${_formatStudentBookPrintDate(printDetails.tanggal)}</div>
-        <div>Kepala Sekolah</div>
-        <div class="signature-space">${principalSignatureHtml}</div>
-        <div class="principal-name">${_esc(principal.name)}</div>
-        <div>NIP. ${_esc(principal.nip || '')}</div>
-      </td>
-    </tr></table>
-
     <table class="fields">
       ${fieldRow('Nama Peserta Didik', 'nama_lengkap')}
       <tr><td class="field-label">NISN / NIS</td><td class="field-value">${_esc(nisnNis)}</td></tr>
@@ -9683,6 +9673,19 @@ function _buildStudentBookHtml(siswa, idTa, printDetails, principalContext) {
       ${fieldRow('Pekerjaan', 'pekerjaan_wali')}
       ${fieldRow('Alamat', 'alamat_wali')}
     </table>
+
+    <div class="student-book-footer">
+      <table class="top-row"><tr>
+        <td class="photo-cell"><div class="photo-box"></div><div class="photo-label">Pas Foto 3 × 4 cm</div></td>
+        <td class="signature-cell">
+          <div>${_esc(printDetails.tempat)}, ${_formatStudentBookPrintDate(printDetails.tanggal)}</div>
+          <div>Kepala Sekolah</div>
+          <div class="signature-space">${principalSignatureHtml}</div>
+          <div class="principal-name">${_esc(principal.name)}</div>
+          <div>NIP. ${_esc(principal.nip || '')}</div>
+        </td>
+      </tr></table>
+    </div>
   </div></body></html>`;
 }
 
