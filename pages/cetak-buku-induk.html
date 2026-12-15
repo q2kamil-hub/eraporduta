@@ -45,6 +45,17 @@
         💡 <b>Preview</b> membuka modal HTML (data dari backend). <b>Download PDF</b> menghasilkan file PDF siap cetak.
         Untuk cetak massal 1 kelas, gunakan tombol "Download PDF (1 Kelas - Gabung)".
       </div>
+      <div class="form-row mb-3">
+        <div class="form-group">
+          <label class="form-label" for="bi-print-place">Tempat tanda tangan <span class="required">*</span></label>
+          <input type="text" id="bi-print-place" class="form-control" maxlength="100" placeholder="Contoh: Garut" required>
+        </div>
+        <div class="form-group">
+          <label class="form-label" for="bi-print-date">Tanggal tanda tangan <span class="required">*</span></label>
+          <input type="date" id="bi-print-date" class="form-control" required>
+        </div>
+      </div>
+      <div class="form-help mb-3">Tempat dan tanggal hanya digunakan untuk cetakan ini, tidak disimpan ke sheet.</div>
       <div class="d-flex gap-2 flex-wrap">
         <button class="btn btn-outline" id="btn-preview" disabled>
           👁 Preview Buku Induk
@@ -77,8 +88,7 @@
 /* ==================================================================
 CETAK BUKU INDUK PAGE (REVISI)
 - Fix: pakai endpoint yang benar (getStudentDetail, generateStudentBookPDF)
-- Hapus tombol download massal (belum ada di backend)
-- Preview: render HTML sederhana dari data getStudentDetail
+- Preview dan PDF memakai layout identitas peserta didik yang sama
 ================================================================== */
 (function () {
   'use strict';
@@ -98,6 +108,9 @@ CETAK BUKU INDUK PAGE (REVISI)
   window.initCetakBukuIndukPage = async function () {
     isAdmin = App.session.hasRole('admin');
     isKepsek = App.session.hasRole('kepala_sekolah');
+    const today = new Date();
+    today.setMinutes(today.getMinutes() - today.getTimezoneOffset());
+    document.getElementById('bi-print-date').value = today.toISOString().slice(0, 10);
     bindEvents();
     await loadReferences();
     await initDefaultSelection();
@@ -278,18 +291,27 @@ CETAK BUKU INDUK PAGE (REVISI)
   // ----------------------------------------------------------------
   async function doPreview() {
     if (!currentSiswa) return;
+    const printDetails = getPrintDetails();
+    if (!printDetails) return;
     App.showLoading();
-    const res = await App.apiCall('getStudentDetail', {
-      id_siswa: currentSiswa.id_siswa
-    });
+    const results = await Promise.all([
+      App.apiCall('getStudentDetail', { id_siswa: currentSiswa.id_siswa }),
+      App.apiCall('getPrincipal', {})
+    ]);
     App.hideLoading();
 
+    const res = results[0];
+    const principalRes = results[1];
     if (!res.success) {
       App.toast.error('Gagal memuat data: ' + res.message);
       return;
     }
+    if (!principalRes.success) {
+      App.toast.error('Gagal memuat data kepala sekolah: ' + principalRes.message);
+      return;
+    }
 
-    const html = buildPreviewHtml(res.data);
+    const html = buildPreviewHtml(res.data, principalRes.data || {}, printDetails);
     const modal = App.showModal({
       title: 'Preview Buku Induk — ' + currentSiswa.nama_lengkap,
       size: 'xl',
@@ -301,52 +323,113 @@ CETAK BUKU INDUK PAGE (REVISI)
     });
   }
 
-  function buildPreviewHtml(s) {
-    // s = response dari getStudentDetail
-    const riwayat = s.riwayat_kelas || [];
-    let riwayatRows = '';
-    riwayat.forEach(function (r) {
-      riwayatRows += '<tr>' +
-        '<td>' + App.escapeHtml(r.tahun_ajaran || '-') + '</td>' +
-        '<td>' + App.escapeHtml(r.nama_kelas || '-') + '</td>' +
-        '<td>' + App.escapeHtml(r.status || '-') + '</td>' +
-        '<td>' + (r.aktif ? '<span class="badge badge-success">Aktif</span>' : '<span class="badge badge-secondary">Selesai</span>') + '</td>' +
-        '</tr>';
-    });
-
-    let html = '<div style="font-family:serif; font-size:12px; color:#000;">';
-    html += '<div style="text-align:center; border-bottom:2px solid #000; padding-bottom:12px; margin-bottom:16px;">';
-    html += '<h3 style="margin:0;">BUKU INDUK PESERTA DIDIK</h3>';
-    html += '<p style="margin:4px 0 0;">' + App.escapeHtml(s.nama_lengkap || '-') + '</p>';
-    html += '</div>';
-
-    html += '<h4 style="border-bottom:1px solid #000; padding-bottom:4px;">A. Identitas Siswa</h4>';
-    html += '<table style="width:100%; margin-bottom:12px;">';
-    html += '<tr><td style="width:160px;">Nama Lengkap</td><td>: <b>' + App.escapeHtml(s.nama_lengkap || '-') + '</b></td></tr>';
-    html += '<tr><td>NIS / NISN</td><td>: ' + App.escapeHtml(s.nis || '-') + ' / ' + App.escapeHtml(s.nisn || '-') + '</td></tr>';
-    html += '<tr><td>Tempat, Tanggal Lahir</td><td>: ' + App.escapeHtml(s.tempat_lahir || '-') + ', ' + App.escapeHtml(s.tanggal_lahir || '-') + '</td></tr>';
-    html += '<tr><td>Jenis Kelamin</td><td>: ' + App.escapeHtml(s.jenis_kelamin || '-') + '</td></tr>';
-    html += '<tr><td>Agama</td><td>: ' + App.escapeHtml(s.agama || '-') + '</td></tr>';
-    html += '<tr><td>Alamat</td><td>: ' + App.escapeHtml(s.alamat || '-') + '</td></tr>';
-    html += '<tr><td>Nama Ayah / Ibu</td><td>: ' + App.escapeHtml(s.nama_ayah || '-') + ' / ' + App.escapeHtml(s.nama_ibu || '-') + '</td></tr>';
-    html += '<tr><td>Sekolah Asal</td><td>: ' + App.escapeHtml(s.sekolah_asal || '-') + '</td></tr>';
-    html += '<tr><td>Tanggal Diterima</td><td>: ' + App.escapeHtml(s.tanggal_diterima || '-') + '</td></tr>';
-    html += '<tr><td>Status</td><td>: ' + App.escapeHtml(s.status_siswa || '-') + '</td></tr>';
-    html += '</table>';
-
-    html += '<h4 style="border-bottom:1px solid #000; padding-bottom:4px;">B. Riwayat Kelas</h4>';
-    if (riwayat.length === 0) {
-      html += '<p style="font-style:italic; color:#666;">Belum ada riwayat kelas.</p>';
-    } else {
-      html += '<table border="1" cellpadding="4" style="width:100%; border-collapse:collapse; margin-bottom:12px;">';
-      html += '<thead><tr><th>Tahun Ajaran</th><th>Kelas</th><th>Status</th><th>Aktif</th></tr></thead>';
-      html += '<tbody>' + riwayatRows + '</tbody>';
-      html += '</table>';
+  function getPrintDetails() {
+    const place = document.getElementById('bi-print-place').value.trim();
+    const date = document.getElementById('bi-print-date').value;
+    if (!place) {
+      App.toast.error('Tempat tanda tangan wajib diisi.');
+      document.getElementById('bi-print-place').focus();
+      return null;
     }
+    if (!date) {
+      App.toast.error('Tanggal tanda tangan wajib diisi.');
+      document.getElementById('bi-print-date').focus();
+      return null;
+    }
+    return { tempat_cetak: place, tanggal_cetak: date };
+  }
 
-    html += '<p style="color:#666; font-size:10px; margin-top:20px;">Dibuat oleh sistem E-Rapor SMPN 2 Talegong.</p>';
-    html += '</div>';
-    return html;
+  function formatDateIndo(value) {
+    if (!value) return '';
+    const parts = String(value).split('-');
+    if (parts.length !== 3) return '';
+    const months = [
+      'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
+      'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'
+    ];
+    const monthIndex = Number(parts[1]) - 1;
+    if (monthIndex < 0 || monthIndex > 11) return '';
+    return Number(parts[2]) + ' ' + months[monthIndex] + ' ' + parts[0];
+  }
+
+  function buildPreviewHtml(s, principal, printDetails) {
+    // s = response dari getStudentDetail
+    const field = function (label, value, indent) {
+      return '<tr><td class="field-label' + (indent ? ' indent' : '') + '">' +
+        App.escapeHtml(label) + '</td><td class="field-value">' +
+        App.escapeHtml(value || '') + '</td></tr>';
+    };
+    const fullName = [
+      principal.gelar_depan, principal.nama, principal.gelar_belakang
+    ].filter(Boolean).join(' ').trim();
+    const signatureHtml = principal.ttd_url
+      ? '<img class="principal-signature" src="' +
+        App.escapeHtml(principal.ttd_url) + '">'
+      : '';
+    const birth = [s.tempat_lahir || '', formatDateIndo(s.tanggal_lahir)]
+      .filter(Boolean).join(', ');
+
+    return '<div class="student-book-preview">' +
+      '<h3>IDENTITAS PESERTA DIDIK</h3>' +
+      '<table class="top-row"><tr>' +
+        '<td class="photo-cell"><div class="photo-box"></div><div>Pas Foto 3 × 4 cm</div></td>' +
+        '<td class="signature-cell"><div>' + App.escapeHtml(printDetails.tempat_cetak) +
+          ', ' + App.escapeHtml(formatDateIndo(printDetails.tanggal_cetak)) + '</div>' +
+          '<div>Kepala Sekolah</div><div class="signature-space">' + signatureHtml + '</div>' +
+          '<b><u>' + App.escapeHtml(fullName) + '</u></b><br>NIP. ' +
+          App.escapeHtml(principal.nip || '') + '</td>' +
+      '</tr></table>' +
+      '<table class="fields">' +
+        field('Nama Peserta Didik', s.nama_lengkap) +
+        field('NISN / NIS', [s.nisn, s.nis].filter(Boolean).join(' / ')) +
+        field('Tempat, Tanggal Lahir', birth) +
+        field('Jenis Kelamin', s.jenis_kelamin) +
+        field('Agama', s.agama) +
+        field('Sekolah Asal', s.sekolah_asal) +
+      '</table>' +
+      '<h4>Alamat Peserta Didik</h4><table class="fields">' +
+        field('Jalan', s.alamat_orangtua) +
+        field('Kelurahan/Desa', s.kelurahan) +
+        field('Kecamatan', s.kecamatan) +
+        field('Kabupaten', s.kabupaten) +
+        field('Provinsi', s.provinsi) +
+      '</table>' +
+      '<h4>Nama Orang Tua</h4><table class="fields">' +
+        field('Ayah', s.nama_ayah, true) + field('Ibu', s.nama_ibu, true) +
+      '</table>' +
+      '<h4>Pekerjaan Orang Tua</h4><table class="fields">' +
+        field('Ayah', s.pekerjaan_ayah, true) + field('Ibu', s.pekerjaan_ibu, true) +
+      '</table>' +
+      '<h4>Alamat Orang Tua</h4><table class="fields">' +
+        field('Jalan', s.alamat_orangtua) +
+        field('Kelurahan/Desa', s.kelurahan) +
+        field('Kecamatan', s.kecamatan) +
+        field('Kabupaten', s.kabupaten) +
+        field('Provinsi', s.provinsi) +
+      '</table>' +
+      '<h4>Wali Peserta Didik</h4><table class="fields">' +
+        field('Nama', s.nama_wali) +
+        field('Pekerjaan', s.pekerjaan_wali) +
+        field('Alamat', s.alamat_wali) +
+      '</table>' +
+      '<style>' +
+        '.student-book-preview{font:12px "Times New Roman",serif;color:#000;padding:8px;}' +
+        '.student-book-preview h3{text-align:center;margin:0 0 18px;font-size:16px;}' +
+        '.student-book-preview h4{font-size:12px;margin:12px 0 4px;}' +
+        '.student-book-preview table{width:100%;border-collapse:collapse;margin:0;}' +
+        '.student-book-preview .top-row{margin-bottom:14px;}' +
+        '.student-book-preview .top-row td{border:0;vertical-align:top;}' +
+        '.student-book-preview .photo-cell{width:38mm;font-size:9px;text-align:center;}' +
+        '.student-book-preview .photo-box{width:30mm;height:40mm;border:1px solid #000;margin-bottom:3px;}' +
+        '.student-book-preview .signature-cell{text-align:center;font-size:11px;}' +
+        '.student-book-preview .signature-space{height:22mm;}' +
+        '.student-book-preview .principal-signature{max-width:35mm;max-height:20mm;object-fit:contain;}' +
+        '.student-book-preview .fields td{padding:2px 3px;vertical-align:top;}' +
+        '.student-book-preview .field-label{width:42mm;}' +
+        '.student-book-preview .field-label.indent{padding-left:9mm;}' +
+        '.student-book-preview .field-value{border-bottom:1px dotted #555;min-height:17px;}' +
+      '</style>' +
+    '</div>';
   }
 
   // ----------------------------------------------------------------
@@ -354,6 +437,8 @@ CETAK BUKU INDUK PAGE (REVISI)
   // ----------------------------------------------------------------
   async function doDownloadOne() {
     if (!currentSiswa) return;
+    const printDetails = getPrintDetails();
+    if (!printDetails) return;
     const btn = document.getElementById('btn-download-one');
     const loader = document.getElementById('load-download-one');
     btn.disabled = true;
@@ -361,7 +446,9 @@ CETAK BUKU INDUK PAGE (REVISI)
 
     const res = await App.apiCall('generateStudentBookPDF', {
       id_siswa: currentSiswa.id_siswa,
-      id_tahun_ajaran: currentTA ? currentTA.id_tahun_ajaran : undefined
+      id_tahun_ajaran: currentTA ? currentTA.id_tahun_ajaran : undefined,
+      tempat_cetak: printDetails.tempat_cetak,
+      tanggal_cetak: printDetails.tanggal_cetak
     });
 
     btn.disabled = false;
@@ -380,6 +467,8 @@ CETAK BUKU INDUK PAGE (REVISI)
   // ----------------------------------------------------------------
   async function doDownloadAll() {
     if (!currentKelas || !currentTA) return;
+    const printDetails = getPrintDetails();
+    if (!printDetails) return;
     if (siswaList.length === 0) {
       App.toast.warning('Tidak ada siswa aktif di kelas ini.');
       return;
@@ -404,7 +493,9 @@ CETAK BUKU INDUK PAGE (REVISI)
     document.body.appendChild(overlayMsg);
     const res = await App.apiCall('generateAllStudentBookPDF', {
       id_kelas: currentKelas.id_kelas,
-      id_tahun_ajaran: currentTA.id_tahun_ajaran
+      id_tahun_ajaran: currentTA.id_tahun_ajaran,
+      tempat_cetak: printDetails.tempat_cetak,
+      tanggal_cetak: printDetails.tanggal_cetak
     });
     document.body.removeChild(overlayMsg);
     App.hideLoading();

@@ -1108,7 +1108,7 @@ function seedAdmin() {
 // ====================================================================
 
 function handleGetAppVersion() {
-  const version = PropertiesService.getScriptProperties().getProperty('APP_VERSION') || '1.2.2';
+  const version = PropertiesService.getScriptProperties().getProperty('APP_VERSION') || '1.3.0';
   const activeYear = _getActiveAcademicYear();
   return ok({
     version: version,
@@ -5477,19 +5477,125 @@ function _requestNvidiaReportDescription(apiKey, messages) {
     throw new Error('AI tidak mengembalikan teks deskripsi');
   }
 
+  return rawDescription;
+}
+
+function _requestGeminiReportDescription(apiKey, messages) {
+  const systemParts = [];
+  const contents = [];
+  messages.forEach(function (message) {
+    const text = String(message.content || '');
+    if (message.role === 'system') {
+      systemParts.push(text);
+    } else {
+      contents.push({
+        role: message.role === 'assistant' ? 'model' : 'user',
+        parts: [{ text: text }]
+      });
+    }
+  });
+  if (contents.length === 0) {
+    throw new Error('Prompt Gemini tidak memiliki pesan pengguna');
+  }
+
+  const requestData = {
+    contents: contents,
+    generationConfig: { temperature: 0.2, maxOutputTokens: 128 }
+  };
+  if (systemParts.length > 0) {
+    requestData.systemInstruction = { parts: [{ text: systemParts.join('\n') }] };
+  }
+
+  const response = UrlFetchApp.fetch(
+    'https://generativelanguage.googleapis.com/v1beta/models/' +
+      'gemini-3.5-flash-lite:generateContent',
+    {
+      method: 'post',
+      contentType: 'application/json',
+      headers: {
+        'x-goog-api-key': apiKey,
+        Accept: 'application/json'
+      },
+      payload: JSON.stringify(requestData),
+      muteHttpExceptions: true
+    }
+  );
+  const statusCode = response.getResponseCode();
+  const responseText = response.getContentText();
+  Logger.log('Gemini report description API status: ' + statusCode);
+
+  let result;
+  try {
+    result = JSON.parse(responseText);
+  } catch (e) {
+    if (statusCode < 200 || statusCode >= 300) {
+      throw new Error('API Gemini ' + statusCode + ': ' +
+        responseText.substring(0, 200));
+    }
+    throw new Error('Respons Gemini bukan JSON yang valid');
+  }
+
+  if (statusCode < 200 || statusCode >= 300) {
+    const apiError = result.error || result.detail || result.message;
+    const detail = apiError && typeof apiError === 'object'
+      ? (apiError.message || JSON.stringify(apiError))
+      : (apiError || responseText.substring(0, 200));
+    throw new Error('API Gemini ' + statusCode + ': ' +
+      String(detail).substring(0, 200));
+  }
+
+  const candidate = result.candidates && result.candidates[0];
+  const parts = candidate && candidate.content &&
+    Array.isArray(candidate.content.parts)
+    ? candidate.content.parts
+    : [];
+  const rawDescription = parts.map(function (part) {
+    return part && typeof part.text === 'string' ? part.text : '';
+  }).join('').trim();
+  if (!rawDescription && result.promptFeedback &&
+      result.promptFeedback.blockReason) {
+    throw new Error('Gemini menolak prompt: ' +
+      result.promptFeedback.blockReason);
+  }
+  if (!rawDescription) {
+    throw new Error('AI Gemini tidak mengembalikan teks deskripsi');
+  }
+  return rawDescription;
+}
+
+function _requestAIReportDescription(messages) {
+  const properties = PropertiesService.getScriptProperties();
+  const geminiApiKey = String(
+    properties.getProperty('GEMINI_API_KEY') || ''
+  ).trim();
+  const nvidiaApiKey = String(
+    properties.getProperty('NVIDIA_API_KEY') || ''
+  ).trim();
+  let rawDescription;
+
+  if (geminiApiKey) {
+    rawDescription = _requestGeminiReportDescription(geminiApiKey, messages);
+  } else if (nvidiaApiKey) {
+    rawDescription = _requestNvidiaReportDescription(nvidiaApiKey, messages);
+  } else {
+    throw new Error(
+      'API key belum dikonfigurasi. Simpan GEMINI_API_KEY di Script Properties GAS.'
+    );
+  }
+
   const description = _normalizeAIReportDescription(rawDescription);
   if (!description) throw new Error('AI mengembalikan deskripsi kosong');
   return description;
 }
 
-function _requestExtracurricularDescription(apiKey, activityName, context, predicate) {
+function _requestExtracurricularDescription(activityName, context, predicate) {
   const predicateMeaning = {
     A: 'sangat baik',
     B: 'baik',
     C: 'cukup',
     D: 'perlu bimbingan'
   };
-  return _requestNvidiaReportDescription(apiKey, [
+  return _requestAIReportDescription([
     {
       role: 'system',
       content: 'Anda membantu guru menulis deskripsi rapor ekstrakurikuler dalam bahasa Indonesia. ' +
@@ -5508,14 +5614,14 @@ function _requestExtracurricularDescription(apiKey, activityName, context, predi
   ]);
 }
 
-function _requestCoCurricularDescription(apiKey, theme, activityName, className, context, predicate) {
+function _requestCoCurricularDescription(theme, activityName, className, context, predicate) {
   const predicateMeaning = {
     SB: 'sangat baik',
     B: 'baik',
     C: 'cukup',
     PB: 'perlu bimbingan'
   };
-  return _requestNvidiaReportDescription(apiKey, [
+  return _requestAIReportDescription([
     {
       role: 'system',
       content: 'Anda membantu guru menulis deskripsi rapor kokurikuler dalam bahasa Indonesia. ' +
@@ -5575,15 +5681,12 @@ function handleGenerateExtracurricularDescriptions(token, payload) {
   const ekskul = findRowByField(getMasterSS(), 'ekstrakurikuler', 'id_ekskul', payload.id_ekskul);
   if (!ekskul) return fail('Ekskul tidak ditemukan');
 
-  const apiKey = PropertiesService.getScriptProperties().getProperty('NVIDIA_API_KEY');
-  if (!apiKey) return fail('API Key NVIDIA belum dikonfigurasi. Hubungi Administrator.');
-
   const descriptions = {};
   for (let i = 0; i < requestedPredicates.length; i++) {
     const predicate = requestedPredicates[i];
     try {
       descriptions[predicate] = _requestExtracurricularDescription(
-        apiKey, String(ekskul.data.nama_ekskul || ''), context, predicate
+        String(ekskul.data.nama_ekskul || ''), context, predicate
       );
     } catch (e) {
       return fail('Gagal membuat deskripsi predikat ' + predicate + ': ' + (e.message || String(e)));
@@ -5635,15 +5738,11 @@ function handleGenerateCoCurricularDescriptions(token, payload) {
   const kelas = findRowByField(masterSS, 'kelas', 'id_kelas', payload.id_kelas);
   if (!kelas) return fail('Kelas tidak ditemukan');
 
-  const apiKey = PropertiesService.getScriptProperties().getProperty('NVIDIA_API_KEY');
-  if (!apiKey) return fail('API Key NVIDIA belum dikonfigurasi. Hubungi Administrator.');
-
   const descriptions = {};
   for (let i = 0; i < requestedPredicates.length; i++) {
     const predicate = requestedPredicates[i];
     try {
       descriptions[predicate] = _requestCoCurricularDescription(
-        apiKey,
         String(kegiatan.data.tema || ''),
         String(kegiatan.data.nama_kegiatan || ''),
         String(kelas.data.nama_kelas || ''),
@@ -8149,8 +8248,7 @@ function _insertImageAtPlaceholder(body, placeholderKey, imageUrl, signatureBlob
   if (sourceWidth <= 0 || sourceHeight <= 0) {
     throw new Error('Dimensi gambar TTD tidak valid');
   }
-  const targetWidth = String(placeholderKey).indexOf('TTD_KEPSEK_IMG') !== -1
-    ? 90 : 120;
+  const targetWidth = 90;
   image.setWidth(targetWidth);
   image.setHeight(Math.round(targetWidth * sourceHeight / sourceWidth));
   Logger.log('Gambar TTD berhasil dimasukkan');
@@ -9359,10 +9457,15 @@ function _buildLedgerHtml(kelas, idTa) {
   });
   const mapelMap = {};
   getSheetData(masterSS, 'mapel').forEach(function (m) { mapelMap[m.id_mapel] = m; });
-  const mapelList = pembelajarans.map(function (p) {
-    return mapelMap[p.id_mapel] || {};
+  const ledgerSubjects = pembelajarans.map(function (p) {
+    const mapel = mapelMap[p.id_mapel] || {};
+    return {
+      pembelajaran: p,
+      mapel: mapel,
+      nomor_urut_rapor: mapel.nomor_urut_rapor || 999
+    };
   }).sort(function (a, b) {
-    return Number(a.nomor_urut_rapor || 999) - Number(b.nomor_urut_rapor || 999);
+    return Number(a.nomor_urut_rapor) - Number(b.nomor_urut_rapor);
   });
 
   const siswaList = _getSiswaAktifDiKelas(kelas.id_kelas, idTa);
@@ -9376,7 +9479,8 @@ function _buildLedgerHtml(kelas, idTa) {
   });
 
   let headerRow = '<th>No</th><th>NIS</th><th>Nama</th>';
-  mapelList.forEach(function (m) {
+  ledgerSubjects.forEach(function (subject) {
+    const m = subject.mapel;
     headerRow += `<th>${_esc(m.singkatan || '')}</th>`;
   });
   headerRow += '<th>Jumlah</th><th>Rata-rata</th>';
@@ -9385,7 +9489,8 @@ function _buildLedgerHtml(kelas, idTa) {
   siswaList.forEach(function (s, i) {
     let row = `<tr><td style="text-align:center;">${i + 1}</td><td style="text-align:center;">${_esc(s.nis)}</td><td>${_esc(s.nama_lengkap)}</td>`;
     let sum = 0, count = 0;
-    pembelajarans.forEach(function (p) {
+    ledgerSubjects.forEach(function (subject) {
+      const p = subject.pembelajaran;
       const n = nilaiIndex[p.id_pembelajaran + '|' + s.id_siswa];
       const val = n ? Number(n.nilai) || 0 : 0;
       row += `<td style="text-align:center;">${val || '-'}</td>`;
@@ -9432,108 +9537,171 @@ function handleGenerateLedgerPDF(token, payload) {
   }
 }
 
-function _buildStudentBookHtml(siswa, idTa) {
+function _normalizeStudentBookPrintDetails(payload) {
+  const place = String(payload && payload.tempat_cetak || '').trim();
+  const date = String(payload && payload.tanggal_cetak || '').trim();
+  if (!place) throw new Error('Tempat cetak wajib diisi');
+  if (place.length > 100) throw new Error('Tempat cetak maksimal 100 karakter');
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
+    throw new Error('Tanggal cetak wajib diisi dengan format yang valid');
+  }
+  const parsedDate = new Date(date + 'T00:00:00');
+  if (isNaN(parsedDate.getTime()) || _toDateString(parsedDate) !== date) {
+    throw new Error('Tanggal cetak tidak valid');
+  }
+  return { tempat: place, tanggal: date };
+}
+
+function _getStudentBookPrincipal(masterSS) {
+  const principals = getSheetData(masterSS, 'kepala_sekolah');
+  const principal = principals.find(function (row) {
+    return String(row.aktif).toUpperCase() === 'TRUE';
+  }) || {};
+  const principalName = [
+    principal.gelar_depan, principal.nama, principal.gelar_belakang
+  ].filter(Boolean).join(' ').trim();
+  let principalSignature = '';
+  if (principal.ttd_url) {
+    const signatureFileId = _getSignatureFileId(principal.ttd_url);
+    try {
+      principalSignature = _signatureImageDataUri(signatureFileId);
+    } catch (e) {
+      throw new Error('TTD kepala sekolah tidak dapat dimuat: ' +
+        (e.message || String(e)));
+    }
+  }
+  return {
+    name: principalName,
+    nip: principal.nip || '',
+    signature: principalSignature
+  };
+}
+
+function _studentBookCss() {
+  return `
+    @page { size: A4 portrait; margin: 15mm; }
+    .page { padding: 0; }
+    .book-title { text-align: center; font-size: 16px; margin: 0 0 18px; }
+    .top-row { width: 100%; border-collapse: collapse; margin: 0 0 14px; }
+    .top-row td { border: 0; vertical-align: top; }
+    .photo-cell { width: 38mm; }
+    .photo-box { width: 30mm; height: 40mm; border: 1px solid #000; }
+    .photo-label { width: 30mm; text-align: center; font-size: 9px; padding-top: 3px; }
+    .signature-cell { text-align: center; font-size: 11px; }
+    .signature-space { height: 22mm; position: relative; }
+    .principal-signature { max-width: 35mm; max-height: 20mm; object-fit: contain; }
+    .principal-name { font-weight: bold; text-decoration: underline; }
+    .field-section { font-size: 12px; font-weight: bold; margin: 12px 0 4px; }
+    .fields { width: 100%; border-collapse: collapse; margin: 0; }
+    .fields td { border: 0; padding: 2px 3px; font-size: 11px; vertical-align: top; }
+    .field-label { width: 42mm; }
+    .field-value { border-bottom: 1px dotted #555 !important; }
+    .sub-label { padding-left: 9mm !important; }
+  `;
+}
+
+function _formatStudentBookPrintDate(dateStr) {
+  const months = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
+    'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+  const parts = String(dateStr).split('-');
+  return Number(parts[2]) + ' ' + months[Number(parts[1]) - 1] + ' ' + parts[0];
+}
+
+function _buildStudentBookHtml(siswa, idTa, printDetails, principalContext) {
   const masterSS = getMasterSS();
-  const transSS = getTransaksiSS();
-
-  const sekolahRows = getSheetData(masterSS, 'sekolah');
-  const sekolah = sekolahRows.length > 0 ? _sanitizeRow(sekolahRows[0], 'sekolah') : {};
-
-  const riwayatAll = getSheetData(masterSS, 'riwayat_kelas').filter(function (r) {
-    return r.id_siswa === siswa.id_siswa;
-  });
-  const kelasMap = {};
-  getSheetData(masterSS, 'kelas').forEach(function (k) { kelasMap[k.id_kelas] = k; });
-  const taMap = {};
-  getSheetData(masterSS, 'tahun_ajaran').forEach(function (t) { taMap[t.id_tahun_ajaran] = t; });
-
-  let riwayatRows = '';
-  riwayatAll.forEach(function (r) {
-    const kl = kelasMap[r.id_kelas] || {};
-    const ta = taMap[r.id_tahun_ajaran] || {};
-    riwayatRows += `<tr>
-      <td>${_esc(ta.tahun_ajaran || '-')}</td>
-      <td>${_esc(ta.semester || '-')}</td>
-      <td>${_esc(kl.nama_kelas || '-')}</td>
-      <td>${_esc(r.status || '-')}</td>
-    </tr>`;
-  });
-
-  const nilaiAll = getSheetData(transSS, 'nilai_akademik').filter(function (n) {
-    return n.id_siswa === siswa.id_siswa;
-  });
-  const pemMap = {};
-  getSheetData(masterSS, 'pembelajaran').forEach(function (p) { pemMap[p.id_pembelajaran] = p; });
-  const mapelMap = {};
-  getSheetData(masterSS, 'mapel').forEach(function (m) { mapelMap[m.id_mapel] = m; });
-
-  let nilaiRows = '';
-  nilaiAll.forEach(function (n) {
-    const pem = pemMap[n.id_pembelajaran] || {};
-    const mapel = mapelMap[pem.id_mapel] || {};
-    const ta = taMap[n.id_tahun_ajaran] || {};
-    nilaiRows += `<tr>
-      <td>${_esc(ta.tahun_ajaran || '-')}</td>
-      <td>${_esc(ta.semester || '-')}</td>
-      <td>${_esc(mapel.nama_mapel || '-')}</td>
-      <td style="text-align:center;">${n.nilai || '-'}</td>
-      <td>${_esc(n.status || '-')}</td>
-    </tr>`;
-  });
-
-  return `<!DOCTYPE html><html><head><meta charset="UTF-8"><style>${_commonCss()}</style></head>
+  const principal = principalContext || _getStudentBookPrincipal(masterSS);
+  const value = function (field) {
+    return _esc(siswa[field] || '');
+  };
+  const birth = [siswa.tempat_lahir, siswa.tanggal_lahir
+    ? _formatTanggalIndo(siswa.tanggal_lahir)
+    : ''].filter(Boolean).join(', ');
+  const principalSignatureHtml = principal.signature
+    ? `<img class="principal-signature" src="${_esc(principal.signature)}">`
+    : '';
+  const fieldRow = function (label, field, extraClass) {
+    return `<tr><td class="field-label ${extraClass || ''}">${label}</td>` +
+      `<td class="field-value">${value(field)}</td></tr>`;
+  };
+  const nisnNis = [siswa.nisn, siswa.nis].filter(Boolean).join(' / ');
+  return `<!DOCTYPE html><html><head><meta charset="UTF-8"><style>${_commonCss()}${_studentBookCss()}</style></head>
   <body><div class="page">
-    <div class="kop"><div class="kop-text">
-      <h1>${_esc(sekolah.nama_sekolah || 'NAMA SEKOLAH')}</h1>
-      <p>${_esc(sekolah.alamat || '')}</p>
-    </div></div>
-    <div class="judul"><h3>BUKU INDUK PESERTA DIDIK</h3></div>
+    <h3 class="book-title">IDENTITAS PESERTA DIDIK</h3>
+    <table class="top-row"><tr>
+      <td class="photo-cell"><div class="photo-box"></div><div class="photo-label">Pas Foto 3 × 4 cm</div></td>
+      <td class="signature-cell">
+        <div>${_esc(printDetails.tempat)}, ${_formatStudentBookPrintDate(printDetails.tanggal)}</div>
+        <div>Kepala Sekolah</div>
+        <div class="signature-space">${principalSignatureHtml}</div>
+        <div class="principal-name">${_esc(principal.name)}</div>
+        <div>NIP. ${_esc(principal.nip || '')}</div>
+      </td>
+    </tr></table>
 
-    <h4>A. Identitas Siswa</h4>
-    <table class="bordered">
-      <tr><td style="width:25%;">Nama Lengkap</td><td>${_esc(siswa.nama_lengkap)}</td></tr>
-      <tr><td>NIS / NISN</td><td>${_esc(siswa.nis)} / ${_esc(siswa.nisn)}</td></tr>
-      <tr><td>Tempat, Tanggal Lahir</td><td>${_esc(siswa.tempat_lahir)}, ${_formatTanggalIndo(siswa.tanggal_lahir)}</td></tr>
-      <tr><td>Jenis Kelamin</td><td>${_esc(siswa.jenis_kelamin)}</td></tr>
-      <tr><td>Agama</td><td>${_esc(siswa.agama)}</td></tr>
-      <tr><td>Alamat</td><td>${_esc(siswa.alamat)}</td></tr>
-      <tr><td>Nama Ayah / Ibu</td><td>${_esc(siswa.nama_ayah)} / ${_esc(siswa.nama_ibu)}</td></tr>
-      <tr><td>Sekolah Asal</td><td>${_esc(siswa.sekolah_asal) || '-'}</td></tr>
-      <tr><td>Tanggal Diterima</td><td>${_formatTanggalIndo(siswa.tanggal_diterima)}</td></tr>
-      <tr><td>Status</td><td>${_esc(siswa.status_siswa)}</td></tr>
+    <table class="fields">
+      ${fieldRow('Nama Peserta Didik', 'nama_lengkap')}
+      <tr><td class="field-label">NISN / NIS</td><td class="field-value">${_esc(nisnNis)}</td></tr>
+      <tr><td class="field-label">Tempat, Tanggal Lahir</td><td class="field-value">${_esc(birth)}</td></tr>
+      ${fieldRow('Jenis Kelamin', 'jenis_kelamin')}
+      ${fieldRow('Agama', 'agama')}
+      ${fieldRow('Sekolah Asal', 'sekolah_asal')}
     </table>
 
-    <h4>B. Riwayat Kelas</h4>
-    <table class="bordered">
-      <thead><tr><th>Tahun Ajaran</th><th>Semester</th><th>Kelas</th><th>Status</th></tr></thead>
-      <tbody>${riwayatRows || '<tr><td colspan="4" style="text-align:center;">-</td></tr>'}</tbody>
+    <div class="field-section">Alamat Peserta Didik</div>
+    <table class="fields">
+      <tr><td class="field-label">Jalan</td><td class="field-value">${value('alamat_orangtua')}</td></tr>
+      ${fieldRow('Kelurahan/Desa', 'kelurahan')}
+      ${fieldRow('Kecamatan', 'kecamatan')}
+      ${fieldRow('Kabupaten', 'kabupaten')}
+      ${fieldRow('Provinsi', 'provinsi')}
     </table>
 
-    <h4>C. Riwayat Nilai</h4>
-    <table class="bordered">
-      <thead><tr><th>Tahun Ajaran</th><th>Semester</th><th>Mata Pelajaran</th><th>Nilai</th><th>Status</th></tr></thead>
-      <tbody>${nilaiRows || '<tr><td colspan="5" style="text-align:center;">-</td></tr>'}</tbody>
+    <div class="field-section">Nama Orang Tua</div>
+    <table class="fields">
+      ${fieldRow('Ayah', 'nama_ayah', 'sub-label')}
+      ${fieldRow('Ibu', 'nama_ibu', 'sub-label')}
     </table>
 
+    <div class="field-section">Pekerjaan Orang Tua</div>
+    <table class="fields">
+      ${fieldRow('Ayah', 'pekerjaan_ayah', 'sub-label')}
+      ${fieldRow('Ibu', 'pekerjaan_ibu', 'sub-label')}
+    </table>
+
+    <div class="field-section">Alamat Orang Tua</div>
+    <table class="fields">
+      ${fieldRow('Jalan', 'alamat_orangtua')}
+      ${fieldRow('Kelurahan/Desa', 'kelurahan')}
+      ${fieldRow('Kecamatan', 'kecamatan')}
+      ${fieldRow('Kabupaten', 'kabupaten')}
+      ${fieldRow('Provinsi', 'provinsi')}
+    </table>
+
+    <div class="field-section">Wali Peserta Didik</div>
+    <table class="fields">
+      ${fieldRow('Nama', 'nama_wali')}
+      ${fieldRow('Pekerjaan', 'pekerjaan_wali')}
+      ${fieldRow('Alamat', 'alamat_wali')}
+    </table>
   </div></body></html>`;
 }
 
-function _buildAllStudentBookHtml(kelas, idTa) {
+function _buildAllStudentBookHtml(kelas, idTa, printDetails) {
   const masterSS = getMasterSS();
-  const sekolahRows = getSheetData(masterSS, 'sekolah');
-  const sekolah = sekolahRows.length > 0 ? _sanitizeRow(sekolahRows[0], 'sekolah') : {};
   const siswaList = _getSiswaAktifDiKelas(kelas.id_kelas, idTa);
   if (siswaList.length === 0) return null;
+  const principalContext = _getStudentBookPrincipal(masterSS);
   let allHtml = '';
   siswaList.forEach(function (s, i) {
-    const html = _buildStudentBookHtml(s, idTa);
+    const html = _buildStudentBookHtml(s, idTa, printDetails, principalContext);
     const bodyMatch = html.match(/<body>([\s\S]*)<\/body>/);
     const bodyInner = bodyMatch ? bodyMatch[1] : html;
     if (i > 0) allHtml += '<div class="page-break"></div>';
     allHtml += bodyInner;
   });
   return '<!DOCTYPE html><html><head><meta charset="UTF-8">' +
-    '<style>' + _commonCss() + '</style></head><body>' + allHtml + '</body></html>';
+    '<style>' + _commonCss() + _studentBookCss() + '</style></head><body>' +
+    allHtml + '</body></html>';
 }
 
 function handleGenerateStudentBookPDF(token, payload) {
@@ -9543,13 +9711,19 @@ function handleGenerateStudentBookPDF(token, payload) {
 
   const active = _getActiveAcademicYear();
   const idTa = payload.id_tahun_ajaran || (active ? active.id_tahun_ajaran : '');
+  let printDetails;
+  try {
+    printDetails = _normalizeStudentBookPrintDetails(payload);
+  } catch (e) {
+    return fail(e.message || String(e));
+  }
 
   const siswaFound = findRowByField(getMasterSS(), 'siswa', 'id_siswa', payload.id_siswa);
   if (!siswaFound) return fail('Siswa tidak ditemukan');
 
   try {
     const siswa = _sanitizeRow(siswaFound.data, 'siswa');
-    const html = _buildStudentBookHtml(siswa, idTa);
+    const html = _buildStudentBookHtml(siswa, idTa, printDetails);
     const pdf = _htmlToPdf(html, 'BukuInduk_' + siswa.nis);
     return ok(pdf, 'Buku induk berhasil dibuat');
   } catch (e) {
@@ -9564,11 +9738,17 @@ function handleGenerateAllStudentBookPDF(token, payload) {
   const active = _getActiveAcademicYear();
   const idTa = payload.id_tahun_ajaran || (active ? active.id_tahun_ajaran : '');
   if (!idTa) return fail('Tidak ada tahun ajaran aktif');
+  let printDetails;
+  try {
+    printDetails = _normalizeStudentBookPrintDetails(payload);
+  } catch (e) {
+    return fail(e.message || String(e));
+  }
   const kelasFound = findRowByField(getMasterSS(), 'kelas', 'id_kelas', payload.id_kelas);
   if (!kelasFound) return fail('Kelas tidak ditemukan');
   try {
     const kelas = _sanitizeRow(kelasFound.data, 'kelas');
-    const html = _buildAllStudentBookHtml(kelas, idTa);
+    const html = _buildAllStudentBookHtml(kelas, idTa, printDetails);
     if (!html) return fail('Tidak ada siswa aktif di kelas ini');
     const pdf = _htmlToPdf(html, 'BukuInduk_Kelas_' + kelas.nama_kelas);
     return ok(pdf, 'Buku induk kelas berhasil dibuat');
